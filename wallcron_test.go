@@ -803,6 +803,11 @@ func TestNextOffsetSegmentEdgeCases(t *testing.T) {
 		timezone   string
 		after      time.Time
 		want       time.Time
+		// wantLocal, when set, is the expected wall time in the
+		// schedule timezone instead of an exact UTC instant, for
+		// fixtures whose historical offset seconds differ between
+		// tzdata vintages shipped with different Go releases.
+		wantLocal string
 	}{
 		{
 			// America/Boa_Vista sprang forward -04:00 to -03:00 on
@@ -828,13 +833,16 @@ func TestNextOffsetSegmentEdgeCases(t *testing.T) {
 		},
 		{
 			// Asia/Manila crossed the dateline at the end of 1844,
-			// jumping from -15:56:08 to +08:03:52 and skipping
-			// 1844-12-31 entirely, so December 31 waits a year.
+			// skipping 1844-12-31 entirely, so December 31 waits a
+			// year. The exact UTC instant depends on the historical
+			// offset seconds in the runtime tzdata (newer data has
+			// +08:03:52, the data bundled with Go 1.23 has +08:04:00),
+			// so assert the local wall time instead.
 			name:       "manila skipped date waits a year",
 			expression: "0 0 31 12 *",
 			timezone:   "Asia/Manila",
 			after:      time.Date(1844, 12, 1, 0, 0, 0, 0, utc),
-			want:       time.Date(1845, 12, 30, 15, 56, 8, 0, utc), // Dec 31 1845 00:00+08:03:52
+			wantLocal:  "1845-12-31 00:00:00",
 		},
 		{
 			// America/Metlakatla crossed the other way in 1867,
@@ -874,6 +882,22 @@ func TestNextOffsetSegmentEdgeCases(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			got := mustNext(t, tc.expression, tc.timezone, tc.after)
+			if tc.wantLocal != "" && !tc.want.IsZero() {
+				t.Fatalf("fixture sets both want and wantLocal")
+			}
+			if tc.wantLocal != "" {
+				if got.Nanosecond() != 0 {
+					t.Fatalf("next = %s, want whole seconds", got)
+				}
+				location, err := time.LoadLocation(tc.timezone)
+				if err != nil {
+					t.Fatalf("LoadLocation(%q): %v", tc.timezone, err)
+				}
+				if local := got.In(location).Format("2006-01-02 15:04:05"); local != tc.wantLocal {
+					t.Fatalf("next local = %s, want %s (next = %s)", local, tc.wantLocal, got)
+				}
+				return
+			}
 			if !got.Equal(tc.want) {
 				t.Fatalf("next = %s, want %s", got, tc.want)
 			}
@@ -969,14 +993,14 @@ func TestSentinelErrors(t *testing.T) {
 		wallcron.ErrTimezoneUnavailable,
 		wallcron.ErrNoOccurrence,
 	}
-	checkExactlyOne := func(err error, want error) {
+	checkExactlyOne := func(err, want error) {
 		t.Helper()
 		if err == nil {
 			t.Errorf("error = nil, want %v", want)
 			return
 		}
 		for _, sentinel := range sentinels {
-			if errors.Is(err, sentinel) != (sentinel == want) {
+			if errors.Is(err, sentinel) != errors.Is(sentinel, want) {
 				t.Errorf("error %v: errors.Is(%v) = %v, want only %v", err, sentinel, errors.Is(err, sentinel), want)
 			}
 		}
