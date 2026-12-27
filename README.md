@@ -69,7 +69,10 @@ there is no occurrence within the horizon.
 
 Store `Expression()` and `Timezone()` and re-`Parse` on load. The
 canonical form is an identity key, not a storage format, and canonical
-strings are not parseable.
+strings are not parseable. Package-level `Canonical` computes identity
+from the expression and the catalog only, without loading runtime
+timezone rules, so it succeeds even where `Parse` would fail with
+`ErrTimezoneUnavailable`.
 
 ## Grammar
 
@@ -195,8 +198,8 @@ Three separately versioned inputs, kept separate:
    catalog name the runtime cannot load is `ErrTimezoneUnavailable`.
    New zones arrive via catalog updates, classified by impact (added
    name, removed name, changed canonical identity), not automatically
-   patch. `CanonicalTimezone` resolves against the catalog only and
-   never consults runtime zoneinfo.
+   patch. `CanonicalTimezone` and package-level `Canonical` resolve
+   against the catalog only and never consult runtime zoneinfo.
 2. Runtime offset rules: system zoneinfo, `ZONEINFO`, the Go archive,
    or an embedded `time/tzdata` fallback. The catalog bounds
    identifiers, not runtime transition rules. This library does not

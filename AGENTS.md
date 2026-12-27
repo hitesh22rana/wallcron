@@ -34,7 +34,8 @@ with code, fixtures and corpus:
   rules. Unknown names are `ErrInvalidTimezone` even if loadable;
   known but unloadable is `ErrTimezoneUnavailable`. `Parse` is
   clock-independent but runtime timezone availability dependent.
-  `CanonicalTimezone` consults the catalog only.
+  `CanonicalTimezone` and package-level `Canonical` consult the
+  catalog only; identity never loads runtime rules.
 - `Parse` never reads the clock and never checks occurrence.
   Validation is explicit and anchored (`ValidateAt`, `NextAfter`).
 - Zero and nil `Schedule` panic on every method except `Equal(nil)`,

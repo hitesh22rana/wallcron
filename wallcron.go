@@ -35,9 +35,9 @@
 // ErrTimezoneUnavailable.
 //
 // A Schedule is immutable, safe for concurrent use, and must be
-// constructed with Parse. The zero
-// value and a nil *Schedule are invalid: methods panic on them, except
-// that Equal(nil) returns false. Store the expression and timezone
+// constructed with Parse. The zero value and a nil *Schedule are
+// invalid: methods panic on them, except that Equal(nil) returns
+// false. Store the expression and timezone
 // (Schedule.Expression and Schedule.Timezone) and re-Parse on load; the
 // canonical form is an identity key, not a storage format.
 package wallcron
@@ -186,40 +186,9 @@ func (s *Schedule) mustValid() {
 // falls in a gap) all parse. Use ValidateAt or NextAfter for the
 // explicit, anchored occurrence check at an input-validation boundary.
 func Parse(expression, timezone string) (*Schedule, error) {
-	normalized := strings.Join(strings.Fields(expression), " ")
-	if normalized == "" {
-		return nil, fmt.Errorf("%w: cron expression is required", ErrInvalidExpression)
-	}
-	if len(normalized) > MaxExpressionLength {
-		return nil, fmt.Errorf("%w: cron expression exceeds %d bytes after whitespace normalization", ErrInvalidExpression, MaxExpressionLength)
-	}
-	upper := strings.ToUpper(normalized)
-	if strings.HasPrefix(upper, "TZ=") || strings.HasPrefix(upper, "CRON_TZ=") {
-		return nil, fmt.Errorf("%w: cron expression must not contain a TZ= or CRON_TZ= prefix; use the timezone argument", ErrInvalidExpression)
-	}
-	if strings.HasPrefix(upper, "@EVERY") {
-		return nil, fmt.Errorf("%w: @every is not supported; use a five-field cron expression or a descriptor such as @daily", ErrInvalidExpression)
-	}
-
-	expanded := normalized
-	if strings.HasPrefix(normalized, "@") {
-		descriptor, ok := descriptors[normalized]
-		if !ok {
-			return nil, fmt.Errorf("%w: invalid cron expression %q: unrecognized descriptor", ErrInvalidExpression, normalized)
-		}
-		expanded = descriptor
-	}
-	fields := strings.Fields(expanded)
-	if len(fields) != len(fieldSpecs) {
-		return nil, fmt.Errorf("%w: cron expression must have exactly five fields (minute hour day-of-month month day-of-week)", ErrInvalidExpression)
-	}
-	parsed := make([]parsedField, len(fields))
-	for i, field := range fields {
-		fieldValues, err := parseField(field, fieldSpecs[i])
-		if err != nil {
-			return nil, fmt.Errorf("%w: invalid cron expression %q: %v", ErrInvalidExpression, normalized, err)
-		}
-		parsed[i] = fieldValues
+	normalized, parsed, err := parseExpression(expression)
+	if err != nil {
+		return nil, err
 	}
 
 	zone, location, err := resolveTimezone(timezone)
@@ -229,11 +198,53 @@ func Parse(expression, timezone string) (*Schedule, error) {
 
 	return &Schedule{
 		expression: normalized,
-		canonical:  "wc1:" + canonicalExpression(parsed, zone) + " @ " + zone,
+		canonical:  canonicalString(parsed, zone),
 		timezone:   zone,
 		location:   location,
 		fields:     parsed,
 	}, nil
+}
+
+// parseExpression validates and expands a cron expression without
+// resolving a timezone, so identity (Canonical) can be computed from
+// the catalog alone, without runtime timezone data.
+func parseExpression(expression string) (string, []parsedField, error) {
+	normalized := strings.Join(strings.Fields(expression), " ")
+	if normalized == "" {
+		return "", nil, fmt.Errorf("%w: cron expression is required", ErrInvalidExpression)
+	}
+	if len(normalized) > MaxExpressionLength {
+		return "", nil, fmt.Errorf("%w: cron expression exceeds %d bytes after whitespace normalization", ErrInvalidExpression, MaxExpressionLength)
+	}
+	upper := strings.ToUpper(normalized)
+	if strings.HasPrefix(upper, "TZ=") || strings.HasPrefix(upper, "CRON_TZ=") {
+		return "", nil, fmt.Errorf("%w: cron expression must not contain a TZ= or CRON_TZ= prefix; use the timezone argument", ErrInvalidExpression)
+	}
+	if strings.HasPrefix(upper, "@EVERY") {
+		return "", nil, fmt.Errorf("%w: @every is not supported; use a five-field cron expression or a descriptor such as @daily", ErrInvalidExpression)
+	}
+
+	expanded := normalized
+	if strings.HasPrefix(normalized, "@") {
+		descriptor, ok := descriptors[normalized]
+		if !ok {
+			return "", nil, fmt.Errorf("%w: invalid cron expression %q: unrecognized descriptor", ErrInvalidExpression, normalized)
+		}
+		expanded = descriptor
+	}
+	fields := strings.Fields(expanded)
+	if len(fields) != len(fieldSpecs) {
+		return "", nil, fmt.Errorf("%w: cron expression must have exactly five fields (minute hour day-of-month month day-of-week)", ErrInvalidExpression)
+	}
+	parsed := make([]parsedField, len(fields))
+	for i, field := range fields {
+		fieldValues, err := parseField(field, fieldSpecs[i])
+		if err != nil {
+			return "", nil, fmt.Errorf("%w: invalid cron expression %q: %v", ErrInvalidExpression, normalized, err)
+		}
+		parsed[i] = fieldValues
+	}
+	return normalized, parsed, nil
 }
 
 // ValidateAt reports ErrNoOccurrence if the schedule has no occurrence
@@ -261,7 +272,7 @@ func NextAfter(expression, timezone string, after time.Time) (time.Time, error) 
 	}
 	next := schedule.Next(after)
 	if next.IsZero() {
-		return time.Time{}, fmt.Errorf("%w: cron expression %q has no occurrence after %s in timezone %s",
+		return time.Time{}, fmt.Errorf("%w: cron expression %q has no occurrence after %s in timezone %s; check the scheduled time as well as the day-of-month and month fields",
 			ErrNoOccurrence, schedule.expression, after.Format(time.RFC3339), schedule.timezone)
 	}
 	return next, nil

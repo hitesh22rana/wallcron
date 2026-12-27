@@ -210,10 +210,10 @@ func upperASCII(s string) string {
 }
 
 // TestTimezoneUnavailableSentinel simulates a runtime database that
-// cannot load a catalog zone: CanonicalTimezone still resolves the
-// identifier (catalog only), while Parse fails with exactly
-// ErrTimezoneUnavailable. Parse is clock-independent but runtime
-// timezone availability dependent.
+// cannot load a catalog zone: CanonicalTimezone and package-level
+// Canonical still resolve identity (catalog only), while Parse fails
+// with exactly ErrTimezoneUnavailable. Parse is clock-independent but
+// runtime timezone availability dependent; identity is not.
 func TestTimezoneUnavailableSentinel(t *testing.T) {
 	original := loadLocation
 	loadLocation = func(name string) (*time.Location, error) {
@@ -223,6 +223,9 @@ func TestTimezoneUnavailableSentinel(t *testing.T) {
 
 	if got, err := CanonicalTimezone("america/new_york"); err != nil || got != "America/New_York" {
 		t.Errorf("CanonicalTimezone with unavailable runtime data = (%q, %v), want (America/New_York, nil)", got, err)
+	}
+	if got, err := Canonical("0 9 * * *", "us/eastern"); err != nil || got != "wc1:0 9 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31:star 1,2,3,4,5,6,7,8,9,10,11,12 0,1,2,3,4,5,6:star first-fold @ America/New_York" {
+		t.Errorf("Canonical with unavailable runtime data = (%q, %v), want catalog-only identity", got, err)
 	}
 	_, err := Parse("0 9 * * *", "America/New_York")
 	if !errors.Is(err, ErrTimezoneUnavailable) {

@@ -43,14 +43,28 @@ func (s *Schedule) Canonical() string {
 	return s.canonical
 }
 
-// Canonical parses a schedule and returns its canonical form; see
-// Schedule.Canonical. Like Parse, it does not check occurrence.
+// Canonical returns the canonical form of a schedule; see
+// Schedule.Canonical. Identity depends only on the expression and the
+// catalog, so Canonical consults the catalog only: it does not load
+// runtime timezone rules, does not check occurrence, and succeeds for
+// a catalog timezone whose rules the runtime cannot load (where Parse
+// fails with ErrTimezoneUnavailable).
 func Canonical(expression, timezone string) (string, error) {
-	schedule, err := Parse(expression, timezone)
+	_, parsed, err := parseExpression(expression)
 	if err != nil {
 		return "", err
 	}
-	return schedule.Canonical(), nil
+	zone, err := CanonicalTimezone(timezone)
+	if err != nil {
+		return "", err
+	}
+	return canonicalString(parsed, zone), nil
+}
+
+// canonicalString renders the full versioned identity key for parsed
+// fields in a canonical catalog timezone.
+func canonicalString(fields []parsedField, timezone string) string {
+	return "wc1:" + canonicalExpression(fields, timezone) + " @ " + timezone
 }
 
 // maxDayOfMonth is the largest day-of-month that exists in each month in
