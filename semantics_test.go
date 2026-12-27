@@ -1,6 +1,7 @@
 package wallcron_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"os"
@@ -67,7 +68,9 @@ func TestSemanticsFixtures(t *testing.T) {
 		t.Fatalf("read semantics fixtures: %v", err)
 	}
 	var file semanticsFile
-	if err := json.Unmarshal(contents, &file); err != nil {
+	decoder := json.NewDecoder(bytes.NewReader(contents))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&file); err != nil {
 		t.Fatalf("parse semantics fixtures: %v", err)
 	}
 	if file.SchemaVersion != 1 || file.CanonicalVersion != "wc1" {

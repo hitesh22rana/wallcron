@@ -1,6 +1,7 @@
 package wallcron_test
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -9,35 +10,45 @@ import (
 
 // FuzzParse properties: Parse never panics on input; a parsed schedule
 // round-trips through Expression/Timezone to an Equal schedule with an
-// identical Canonical; Next is strictly after the anchor or zero; and
-// equivalence is reflexive. Canonical strings are not parseable and no
+// identical Canonical; Next is strictly after the anchor or zero;
+// equivalence is reflexive and symmetric and agrees with
+// canonical-string equality; and package-level Canonical (catalog
+// only) succeeds exactly when the expression and timezone are valid,
+// so a Parse failure alongside a Canonical success is only ever
+// ErrTimezoneUnavailable. Canonical strings are not parseable and no
 // property pretends otherwise.
 func FuzzParse(f *testing.F) {
-	seeds := []struct{ expression, timezone string }{
-		{"* * * * *", "UTC"},
-		{"30 9 * * MON-FRI", "Asia/Kolkata"},
-		{"@daily", ""},
-		{"*/5,0 1 * * *", "America/New_York"},
-		{"0,*/5 1 * * *", "America/New_York"},
-		{"0 0 30 2 *", "UTC"},
-		{"* 2 1-7 10 */7", "Australia/Sydney"},
-		{"0 0 29 2 */7", "Europe/Paris"},
-		{"not a cron expression", "Mars/Olympus"},
-		{"", ""},
-		{"@every 1h", "Local"},
-		{"0 0 * * 7", "us/eastern"},
+	seeds := []struct{ expression, timezone, otherExpression, otherTimezone string }{
+		{"* * * * *", "UTC", "0-59 0-23 * * *", "Etc/UTC"},
+		{"30 9 * * MON-FRI", "Asia/Kolkata", "30 9 * * 1-5", "asia/kolkata"},
+		{"@daily", "", "0 0 * * *", "UTC"},
+		{"*/5,0 1 * * *", "America/New_York", "0,*/5 1 * * *", "America/New_York"},
+		{"0 0 30 2 *", "UTC", "* * 31 4 *", "UTC"},
+		{"* 2 1-7 10 */7", "Australia/Sydney", "0 0 31 4 *", "Australia/Sydney"},
+		{"0 0 29 2 */7", "Europe/Paris", "0 0 29 2 0", "Europe/Berlin"},
+		{"not a cron expression", "Mars/Olympus", "@DAILY", "Local"},
+		{"", "", "@every 1h", "Local"},
+		{"0 0 * * 7", "us/eastern", "0 0 * * SUN", "America/New_York"},
 	}
 	for _, seed := range seeds {
-		f.Add(seed.expression, seed.timezone)
+		f.Add(seed.expression, seed.timezone, seed.otherExpression, seed.otherTimezone)
 	}
 	anchor := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
-	f.Fuzz(func(t *testing.T, expression, timezone string) {
+	f.Fuzz(func(t *testing.T, expression, timezone, otherExpression, otherTimezone string) {
 		schedule, err := wallcron.Parse(expression, timezone)
+		canonical, canonicalErr := wallcron.Canonical(expression, timezone)
 		if err != nil {
 			if schedule != nil {
 				t.Fatalf("Parse(%q, %q) returned schedule and error %v", expression, timezone, err)
 			}
+			if canonicalErr == nil && !errors.Is(err, wallcron.ErrTimezoneUnavailable) {
+				t.Fatalf("Parse(%q, %q) error = %v but Canonical succeeded with %q; want ErrTimezoneUnavailable",
+					expression, timezone, err, canonical)
+			}
 			return
+		}
+		if canonicalErr != nil || canonical != schedule.Canonical() {
+			t.Fatalf("Canonical(%q, %q) = (%q, %v), want %q", expression, timezone, canonical, canonicalErr, schedule.Canonical())
 		}
 		reparsed, err := wallcron.Parse(schedule.Expression(), schedule.Timezone())
 		if err != nil {
@@ -52,9 +63,16 @@ func FuzzParse(f *testing.F) {
 		if next := schedule.Next(anchor); !next.IsZero() && !next.After(anchor) {
 			t.Fatalf("Next(%q, %q) = %s, want strictly after %s or zero", expression, timezone, next, anchor)
 		}
-		canonical, err := wallcron.Canonical(expression, timezone)
-		if err != nil || canonical != schedule.Canonical() {
-			t.Fatalf("Canonical(%q, %q) = (%q, %v), want %q", expression, timezone, canonical, err, schedule.Canonical())
+		other, err := wallcron.Parse(otherExpression, otherTimezone)
+		if err != nil {
+			return
+		}
+		if schedule.Equal(other) != other.Equal(schedule) {
+			t.Fatalf("Equal is not symmetric for %q and %q", schedule.Canonical(), other.Canonical())
+		}
+		if schedule.Equal(other) != (schedule.Canonical() == other.Canonical()) {
+			t.Fatalf("Equal and canonical-string equality disagree for %q and %q",
+				schedule.Canonical(), other.Canonical())
 		}
 	})
 }

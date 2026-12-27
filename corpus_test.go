@@ -1,6 +1,7 @@
 package wallcron_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"os"
@@ -39,7 +40,9 @@ func TestCorpus(t *testing.T) {
 		t.Fatalf("read corpus: %v", err)
 	}
 	var file corpusFile
-	if err := json.Unmarshal(contents, &file); err != nil {
+	decoder := json.NewDecoder(bytes.NewReader(contents))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&file); err != nil {
 		t.Fatalf("parse corpus: %v", err)
 	}
 	if file.SchemaVersion != 1 || file.CanonicalVersion != "wc1" {

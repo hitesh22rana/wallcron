@@ -2,6 +2,7 @@ package wallcron_test
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -72,6 +73,15 @@ func BenchmarkWorstCases(b *testing.B) {
 			expression: "0 0 * * *",
 			timezone:   "America/Winnipeg",
 			after:      time.Date(2026, 3, 8, 6, 0, 0, 0, utc),
+		},
+		{
+			// Near the normalized length cap: a long duplicate
+			// minute list is the worst parse input the grammar
+			// accepts, whatever the value set collapses to.
+			name:       "long minute list near length cap",
+			expression: strings.Repeat("0,", 123) + "0 * * * *",
+			timezone:   "UTC",
+			after:      time.Date(2026, 1, 1, 0, 0, 0, 0, utc),
 		},
 		{
 			// Historical sub-minute offset (Europe/Paris before 1911).

@@ -239,7 +239,8 @@ it from the pinned module version and drift-check the copy.
 - An independent brute-force oracle sweeps transition weekends across
   sub-hour, multi-hour, midnight and full-day shift zones.
 - Fuzz properties: parse never panics, round-trip identity, `Next`
-  strictly after, reflexive equivalence.
+  strictly after, reflexive and symmetric equivalence agreeing with
+  canonical-string equality.
 
 ## Roadmap
 
