@@ -20,7 +20,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 
@@ -137,7 +136,10 @@ func generate() ([]byte, error) {
 		SchemaVersion:    1,
 		CanonicalVersion: "wc1",
 		CatalogVersion:   wallcron.TimezoneCatalogVersion(),
-		GeneratedBy:      "internal/corpusgen (" + runtime.Version() + ")",
+		// No toolchain version here: -check compares bytes in CI, and
+		// a stable patch bump must not make the corpus look stale.
+		// Runtime rule differences still show up in the next values.
+		GeneratedBy: "internal/corpusgen",
 		OffsetRuleData: "runtime timezone database at generation time; " +
 			"canonical values depend only on the catalog, next values also on runtime rules. " +
 			"Review diffs on regeneration; a tzdata update changing results must be visible.",

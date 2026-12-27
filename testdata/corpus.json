@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "canonicalVersion": "wc1",
   "catalogVersion": "2026f",
-  "generatedBy": "internal/corpusgen (go1.27.4)",
+  "generatedBy": "internal/corpusgen",
   "offsetRuleDataset": "runtime timezone database at generation time; canonical values depend only on the catalog, next values also on runtime rules. Review diffs on regeneration; a tzdata update changing results must be visible.",
   "cases": [
     {
