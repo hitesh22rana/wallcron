@@ -80,9 +80,9 @@ A named five-field dialect: minute, hour, day-of-month, month,
 day-of-week, or one descriptor (`@yearly`, `@annually`, `@monthly`,
 `@weekly`, `@daily`, `@midnight`, `@hourly`; descriptors are
 lowercase only, so `@DAILY` is rejected). Lists, ranges, steps
-(including `2/3`, meaning every 3 starting at 2), month and weekday
-three-letter month and weekday names in any case (`JAN`, `mon`; full
-names such as `JANUARY` are rejected), and day-of-week `7` for Sunday (ranges treat it
+(including `2/3`, meaning every 3 starting at 2), three-letter month and weekday names in any case (`JAN`, `mon`; full
+names such as `JANUARY` and `MONDAY` are rejected), and day-of-week
+`7` for Sunday (ranges treat it
 positionally: `5-7` is Friday through Sunday). The timezone is a
 separate argument; an empty timezone means UTC.
 
@@ -161,8 +161,9 @@ timezone-dependent schedules: February 30 is calendar-impossible, while
 an all-gap schedule such as `* 2 1-7 10 */7` in Australia/Sydney is
 rule-dependent. Same sentinel, different cause. The zero instant
 (0001-01-01T00:00:00Z) is reserved as the absence sentinel and is
-outside the supported occurrence domain: it is never returned, and an
-anchor before it yields the next supported occurrence after it.
+outside the supported occurrence domain: it is never returned, the
+search skips it and continues to the next occurrence, and occurrences
+before it are supported.
 
 ### Equivalence and the canonical form
 

@@ -342,3 +342,25 @@ func TestZeroInstantIsReserved(t *testing.T) {
 		}
 	}
 }
+
+// TestPreZeroOccurrencesAreSupported pins that only the exact zero
+// instant is reserved: earlier occurrences are returned normally.
+func TestPreZeroOccurrencesAreSupported(t *testing.T) {
+	schedule, err := wallcron.Parse("* * * * *", "UTC")
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	anchor := time.Time{}.Add(-2 * time.Minute)
+	want := time.Time{}.Add(-time.Minute)
+	if got := schedule.Next(anchor); !got.Equal(want) {
+		t.Errorf("Next(before zero) = %v, want pre-zero occurrence %v", got, want)
+	}
+}
+
+func TestFullMonthAndWeekdayNamesRejected(t *testing.T) {
+	for _, expression := range []string{"0 0 * JANUARY *", "0 0 * * MONDAY"} {
+		if _, err := wallcron.Parse(expression, "UTC"); err == nil {
+			t.Errorf("Parse(%q) succeeded, want error", expression)
+		}
+	}
+}

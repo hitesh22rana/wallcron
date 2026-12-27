@@ -6,8 +6,8 @@ import "time"
 // zero time when the schedule has no occurrence within the search
 // horizon (NextAfter reports that case as an error wrapping
 // ErrNoOccurrence). The zero instant itself is reserved as that absence
-// sentinel and never returned as an occurrence: an anchor before it
-// yields the next supported occurrence after it.
+// sentinel and never returned as an occurrence: the search skips it and
+// continues to the next occurrence. Occurrences before it are supported.
 //
 // The search walks wall-clock dates in the schedule's timezone, starting
 // at the reference time's local date: one date earlier for a
