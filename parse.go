@@ -7,10 +7,10 @@ import (
 	"strings"
 )
 
-// parseField validates one cron field token by token, mirroring the
-// reference parser, and expands it to its sorted value set. Validating
-// here keeps extra syntax other cron parsers accept ("?", "+5", empty
-// list items, "*-5", unbounded steps) out of the stored contract.
+// parseField validates one cron field token by token and expands it
+// to its sorted value set. Validating here keeps extra syntax other
+// cron parsers accept ("?", "+5", empty list items, "*-5", unbounded
+// steps) out of the stored contract.
 func parseField(field string, spec fieldSpec) (parsedField, error) {
 	seen := make(map[int]bool)
 	star := strings.HasPrefix(field, "*")

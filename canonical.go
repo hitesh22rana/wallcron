@@ -81,9 +81,9 @@ var maxDayOfMonth = []int{31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31}
 // just its spelling: "0 * * * *" fires at both instants of an ambiguous
 // wall time while "0 0-23 * * *" fires only at the first, and
 // "*/1 0 * * *" likewise differs from "0-59 0 * * *", so the token
-// separates them. Only the combined mode matters: whether the minute
-// field, the hour field or both carry the star bit: because that
-// alone decides both-folds versus first-fold firing; which field
+// separates them. Only the combined mode matters, because whether
+// the minute field, the hour field or both carry the star bit alone
+// decides both-folds versus first-fold firing; which field
 // carries it does not change the instants when the value sets agree.
 // UTC is the exception: it never folds, so the token is normalized
 // there and "* * * * *" and "0-59 0-23 * * *" compare equal in UTC

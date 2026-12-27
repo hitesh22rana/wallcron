@@ -536,8 +536,7 @@ func TestNextFallBackFoldSplit(t *testing.T) {
 	// 00:00 first-fold (03:00Z) precedes Nov 6 23:01 second-fold
 	// (03:01Z). The earliest instant across both dates wins, so the
 	// every-minute cadence runs straight through the fold with no
-	// skipped or repeated minute. The reference implementation parser pins the same
-	// anchors and expectations.
+	// skipped or repeated minute.
 	for _, tc := range []struct {
 		after time.Time
 		want  time.Time
@@ -790,11 +789,12 @@ func TestNextAllGapHourNeverOccurs(t *testing.T) {
 // far from UTC, and a midnight schedule across a spring-forward day.
 // Every fixture zone is canonical in the catalog profile
 // (data/timezones.json), so the expectations hold under both the host
-// zoneinfo and a catalog-profile tzdata build: the profile compiles canonical
-// zones with zic -b fat and no -r truncation, keeping the pre-1970
-// Manila and Metlakatla transitions, while merged-name history such
-// as Africa/Freetown in 1939 exists only in backzone, which the catalog profile
-// does not include (and Freetown canonicalizes to Africa/Abidjan).
+// zoneinfo and a catalog-profile tzdata build: the profile compiles
+// canonical zones with zic -b fat and no -r truncation, keeping the
+// pre-1970 Manila and Metlakatla transitions, while merged-name
+// history such as Africa/Freetown in 1939 exists only in backzone,
+// which the catalog profile does not include (and Freetown
+// canonicalizes to Africa/Abidjan).
 func TestNextOffsetSegmentEdgeCases(t *testing.T) {
 	utc := time.UTC
 	tests := []struct {

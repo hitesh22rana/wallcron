@@ -13,8 +13,8 @@ import "time"
 // previous wall date when the ambiguous interval crosses midnight
 // (America/Goose_Bay fell back 00:01 to 23:01 in 2010, so an
 // every-minute schedule anchored at 00:00 first-fold next fires at
-// 23:01 second-fold on the previous date): and within each matching
-// date the sorted hour/minute combinations. Wall times in a
+// 23:01 second-fold on the previous date); within each matching date
+// it walks the sorted hour/minute combinations. Wall times in a
 // daylight-saving gap have no instant and are skipped that day.
 // Ambiguous wall times during fall-back fire at both instants when the
 // minute or hour field carries the star bit, keeping an every-minute
@@ -24,7 +24,7 @@ import "time"
 // The earliest firing instant strictly after after wins; candidate
 // instants are compared as instants, not in wall order, because the
 // second fold of an early wall time precedes the first fold of a later
-// one: across wall dates too: at Goose Bay the next date's 00:00
+// one, across wall dates too: at Goose Bay the next date's 00:00
 // first-fold (03:00Z) precedes the previous date's 23:01 second-fold
 // (03:01Z), so returning the first date with a candidate would skip
 // it. The search therefore keeps the earliest candidate seen and
