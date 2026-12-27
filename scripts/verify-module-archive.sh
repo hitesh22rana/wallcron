@@ -102,7 +102,7 @@ func main() {
 		fatal(fmt.Errorf("module archive missing required files: %s", strings.Join(missing, ", ")))
 	}
 	for name := range present {
-		if strings.HasSuffix(name, ".out") || strings.HasPrefix(name, ".git/") {
+		if strings.HasSuffix(name, ".out") || strings.HasPrefix(name, ".git/") || strings.HasPrefix(name, ".bin/") {
 			fatal(fmt.Errorf("module archive contains forbidden file: %s", name))
 		}
 	}

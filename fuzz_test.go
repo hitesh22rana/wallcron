@@ -57,7 +57,7 @@ func FuzzParse(f *testing.F) {
 		if !schedule.Equal(reparsed) || schedule.Canonical() != reparsed.Canonical() {
 			t.Fatalf("round trip changed identity: %q vs %q", schedule.Canonical(), reparsed.Canonical())
 		}
-		if !schedule.Equal(schedule) {
+		if !schedule.Equal(schedule) { //nolint:gocritic // reflexivity property
 			t.Fatalf("Equal is not reflexive for %q", schedule.Canonical())
 		}
 		if next := schedule.Next(anchor); !next.IsZero() && !next.After(anchor) {

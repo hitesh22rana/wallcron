@@ -216,7 +216,7 @@ func upperASCII(s string) string {
 // runtime timezone availability dependent; identity is not.
 func TestTimezoneUnavailableSentinel(t *testing.T) {
 	original := loadLocation
-	loadLocation = func(name string) (*time.Location, error) {
+	loadLocation = func(_ string) (*time.Location, error) {
 		return nil, errors.New("simulated missing zoneinfo")
 	}
 	defer func() { loadLocation = original }()
@@ -224,7 +224,9 @@ func TestTimezoneUnavailableSentinel(t *testing.T) {
 	if got, err := CanonicalTimezone("america/new_york"); err != nil || got != "America/New_York" {
 		t.Errorf("CanonicalTimezone with unavailable runtime data = (%q, %v), want (America/New_York, nil)", got, err)
 	}
-	if got, err := Canonical("0 9 * * *", "us/eastern"); err != nil || got != "wc1:0 9 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31:star 1,2,3,4,5,6,7,8,9,10,11,12 0,1,2,3,4,5,6:star first-fold @ America/New_York" {
+	wantCanonical := "wc1:0 9 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31:star " +
+		"1,2,3,4,5,6,7,8,9,10,11,12 0,1,2,3,4,5,6:star first-fold @ America/New_York"
+	if got, err := Canonical("0 9 * * *", "us/eastern"); err != nil || got != wantCanonical {
 		t.Errorf("Canonical with unavailable runtime data = (%q, %v), want catalog-only identity", got, err)
 	}
 	_, err := Parse("0 9 * * *", "America/New_York")

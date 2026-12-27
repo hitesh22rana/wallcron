@@ -69,8 +69,11 @@ with code, fixtures and corpus:
   worst cases (all-gap, impossible, leap-across-century, folds,
   historical offsets) with allocations reported.
 - CI: Go floor (1.23) and latest stable, Linux/macOS/Windows, race,
-  vet, staticcheck, govulncheck, coverage gate, module archive
+  vet, golangci-lint, govulncheck, coverage gate, module archive
   verification. Security tooling runs on a supported compiler.
+- Lint tools are managed by the Makefile: `make lint` installs the
+  pinned golangci-lint v2 release into `.bin/` and runs it with
+  `.golangci.yaml`. Keep the pin on the latest v2 release.
 - No em dashes anywhere: code, comments, docs, commit messages.
 - Avoid Go features above the 1.23 floor in the core package (no
   `b.Loop`, no `iter` until v0.3 raises the question deliberately).

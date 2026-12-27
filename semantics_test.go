@@ -86,11 +86,11 @@ func TestSemanticsFixtures(t *testing.T) {
 			t.Errorf("duplicate fixture name %q", tc.Name)
 		}
 		seen[tc.Name] = true
-		t.Run(tc.Name, func(t *testing.T) { runSemanticsCase(t, tc) })
+		t.Run(tc.Name, func(t *testing.T) { runSemanticsCase(t, &tc) })
 	}
 }
 
-func runSemanticsCase(t *testing.T, tc semanticsCase) {
+func runSemanticsCase(t *testing.T, tc *semanticsCase) {
 	t.Helper()
 	parseTime := func(s string) time.Time {
 		parsed, err := time.Parse(time.RFC3339, s)

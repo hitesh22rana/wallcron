@@ -57,7 +57,7 @@ func TestZeroAndNilSchedulePanic(t *testing.T) {
 	if valid.Equal(nil) {
 		t.Errorf("Equal(nil) = true, want false")
 	}
-	if !valid.Equal(valid) {
+	if !valid.Equal(valid) { //nolint:gocritic // reflexivity is the assertion
 		t.Errorf("Equal(self) = false, want true")
 	}
 	after := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -66,7 +66,7 @@ func TestZeroAndNilSchedulePanic(t *testing.T) {
 	for _, schedule := range []*wallcron.Schedule{nilSchedule, zero} {
 		methods := map[string]func(){
 			"Next":       func() { _ = schedule.Next(after) },
-			"ValidateAt": func() { _ = schedule.ValidateAt(after) },
+			"ValidateAt": func() { _ = schedule.ValidateAt(after) }, //nolint:errcheck // panic expected before any error return
 			"Expression": func() { _ = schedule.Expression() },
 			"Timezone":   func() { _ = schedule.Timezone() },
 			"Location":   func() { _ = schedule.Location() },
@@ -277,8 +277,8 @@ func TestValidateAtAnchored(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
-	if err := schedule.ValidateAt(time.Date(2096, 3, 1, 0, 0, 0, 0, time.UTC)); err != nil {
-		t.Errorf("ValidateAt across non-leap century: %v, want success (2104-02-29)", err)
+	if validateErr := schedule.ValidateAt(time.Date(2096, 3, 1, 0, 0, 0, 0, time.UTC)); validateErr != nil {
+		t.Errorf("ValidateAt across non-leap century: %v, want success (2104-02-29)", validateErr)
 	}
 	daily, err := wallcron.Parse("0 9 * * *", "America/New_York")
 	if err != nil {
@@ -304,7 +304,7 @@ func TestScheduleConcurrentUse(t *testing.T) {
 			for j := 0; j < 50; j++ {
 				_ = schedule.Next(anchor)
 				_ = schedule.Canonical()
-				_ = schedule.Equal(schedule)
+				_ = schedule.Equal(schedule) //nolint:gocritic // concurrent self-equality
 				_ = schedule.String()
 			}
 		}()

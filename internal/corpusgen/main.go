@@ -4,7 +4,7 @@
 //
 // The corpus carries metadata (schema version, canonical version,
 // catalog version, generator and the offset-rule dataset note) and is
-// reviewed on every regeneration: a diff means behaviour, catalog or
+// reviewed on every regeneration: a diff means behavior, catalog or
 // runtime rules changed, and must be explained, never auto-accepted.
 // Hand-authored expectations live in testdata/semantics.json and are
 // never overwritten by generated values.
@@ -124,7 +124,7 @@ func run(check bool) error {
 		fmt.Println("corpus is current")
 		return nil
 	}
-	if err := os.WriteFile(path, contents, 0o644); err != nil {
+	if err := os.WriteFile(path, contents, 0o644); err != nil { //nolint:gosec // generated corpus is a committed repo file
 		return err
 	}
 	fmt.Println("wrote", path)

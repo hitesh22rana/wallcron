@@ -6,11 +6,16 @@ Go 1.23 is the floor; CI tests the floor and the latest stable Go on
 Linux, macOS and Windows.
 
 ```sh
+make lint
 go test ./...
 go test -race .
 go vet ./...
-gofmt -l .
 ```
+
+`make lint` installs the pinned golangci-lint v2 release into `.bin/`
+and runs it with `.golangci.yaml`; the Makefile manages the tool
+version. Lint runs on a supported (current) Go compiler, not the
+1.23 floor, and needs a POSIX shell.
 
 The core package holds 100% statement coverage. New behaviour needs a
 test; semantics changes need a hand-authored fixture in

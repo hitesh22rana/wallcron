@@ -241,7 +241,7 @@ func parseExpression(expression string) (string, []parsedField, error) {
 	for i, field := range fields {
 		fieldValues, err := parseField(field, fieldSpecs[i])
 		if err != nil {
-			return "", nil, fmt.Errorf("%w: invalid cron expression %q: %v", ErrInvalidExpression, normalized, err)
+			return "", nil, fmt.Errorf("%w: invalid cron expression %q: %v", ErrInvalidExpression, normalized, err) //nolint:errorlint // exactly one sentinel is the contract
 		}
 		parsed[i] = fieldValues
 	}

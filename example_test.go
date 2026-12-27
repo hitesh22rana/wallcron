@@ -42,8 +42,14 @@ func ExampleSchedule_ValidateAt() {
 }
 
 func ExampleSchedule_Canonical() {
-	a, _ := wallcron.Parse("@daily", "Etc/UTC")
-	b, _ := wallcron.Parse("0 0 * * *", "UTC")
+	a, err := wallcron.Parse("@daily", "Etc/UTC")
+	if err != nil {
+		panic(err)
+	}
+	b, err := wallcron.Parse("0 0 * * *", "UTC")
+	if err != nil {
+		panic(err)
+	}
 	fmt.Println(a.Equal(b), a.Canonical() == b.Canonical())
 	// Output: true true
 }

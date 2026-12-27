@@ -29,7 +29,7 @@ func writeRelease(t *testing.T, extra map[string]string) string {
 		files[name] = contents
 	}
 	for name, contents := range files {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(contents), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(contents), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -69,14 +69,14 @@ func TestGenerate(t *testing.T) {
 	if _, ok := aliases["Factory"]; ok {
 		t.Errorf("Factory must not be in the catalog")
 	}
-	manifestJSON, err := renderManifest(m)
+	manifestJSON, err := renderManifest(&m)
 	if err != nil {
 		t.Fatalf("renderManifest: %v", err)
 	}
 	if !strings.Contains(string(manifestJSON), `"version": "2099a"`) {
 		t.Errorf("manifest missing version:\n%s", manifestJSON)
 	}
-	tables := string(renderTables(m))
+	tables := string(renderTables(&m))
 	if !strings.Contains(tables, `const timezoneCatalogVersion = "2099a"`) {
 		t.Errorf("tables missing version const:\n%s", tables)
 	}

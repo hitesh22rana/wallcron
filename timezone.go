@@ -70,7 +70,7 @@ func resolveTimezone(timezone string) (string, *time.Location, error) {
 	}
 	location, err := loadLocation(canonical)
 	if err != nil {
-		return "", nil, fmt.Errorf("%w: timezone %q: %v", ErrTimezoneUnavailable, canonical, err)
+		return "", nil, fmt.Errorf("%w: timezone %q: %v", ErrTimezoneUnavailable, canonical, err) //nolint:errorlint // exactly one sentinel is the contract
 	}
 	return canonical, location, nil
 }
