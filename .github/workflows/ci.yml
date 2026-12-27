@@ -37,6 +37,10 @@ jobs:
         run: go vet ./...
       - name: test
         run: go test ./...
+      - name: standalone timezone smoke
+        if: matrix.os == 'windows-latest' && matrix.go == 'stable'
+        shell: bash
+        run: scripts/timezone-smoke.sh
       - name: race
         if: matrix.os != 'windows-latest'
         run: go test -race .
@@ -87,7 +91,7 @@ jobs:
         with:
           go-version: stable
       - name: govulncheck
-        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+        run: make govulncheck
 
   fuzz:
     name: fuzz (short)
