@@ -47,8 +47,8 @@ func TestScheduleAccessors(t *testing.T) {
 }
 
 // TestZeroAndNilSchedulePanic pins the invalid zero value: every method
-// panics on a nil or zero receiver, Equal(nil) returns false, and a zero
-// other panics.
+// panics on a nil or zero receiver. On a valid receiver, Equal(nil)
+// returns false, and a zero other panics.
 func TestZeroAndNilSchedulePanic(t *testing.T) {
 	valid, err := wallcron.Parse("0 9 * * *", "UTC")
 	if err != nil {
