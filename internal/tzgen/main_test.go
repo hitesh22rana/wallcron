@@ -1,0 +1,109 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// writeRelease builds a minimal IANA release directory for the catalog
+// profile: every profile file exists, with a few Zone and Link lines.
+func writeRelease(t *testing.T, extra map[string]string) string {
+	t.Helper()
+	dir := t.TempDir()
+	files := map[string]string{
+		"version":      "2099a\n",
+		"africa":       "Zone Africa/Abidjan 0 - GMT\nLink Africa/Abidjan Africa/Accra\n",
+		"etcetera":     "Zone Etc/UTC 0 - UTC\nZone Etc/GMT 0 - GMT\n",
+		"factory":      "Zone Factory 0 - -00\n",
+		"backward":     "Link Etc/UTC UTC\nLink Africa/Accra Africa/Timbuktu\n",
+		"antarctica":   "# none\n",
+		"asia":         "Zone Asia/Kolkata 5:30 - IST\nLink Asia/Kolkata Asia/Calcutta\n",
+		"australasia":  "# none\n",
+		"europe":       "# none\n",
+		"northamerica": "# none\n",
+		"southamerica": "# none\n",
+	}
+	for name, contents := range extra {
+		files[name] = contents
+	}
+	for name, contents := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(contents), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+func TestGenerate(t *testing.T) {
+	m, err := generate(writeRelease(t, nil))
+	if err != nil {
+		t.Fatalf("generate: %v", err)
+	}
+	if m.Version != "2099a" {
+		t.Errorf("version = %q, want 2099a", m.Version)
+	}
+	wantCanonical := []string{"Africa/Abidjan", "Asia/Kolkata", "UTC"}
+	if strings.Join(m.Canonical, ",") != strings.Join(wantCanonical, ",") {
+		t.Errorf("canonical = %v, want %v", m.Canonical, wantCanonical)
+	}
+	aliases := make(map[string]string)
+	for _, pair := range m.Aliases {
+		aliases[pair[0]] = pair[1]
+	}
+	for alias, want := range map[string]string{
+		"Africa/Accra":    "Africa/Abidjan",
+		"Africa/Timbuktu": "Africa/Abidjan", // chain through Accra
+		"Asia/Calcutta":   "Asia/Kolkata",
+		"Etc/UTC":         "UTC",
+		"Etc/GMT":         "UTC",
+	} {
+		if got := aliases[alias]; got != want {
+			t.Errorf("alias %s = %q, want %q", alias, got, want)
+		}
+	}
+	if _, ok := aliases["UTC"]; ok {
+		t.Errorf("UTC link to itself should drop out of aliases")
+	}
+	if _, ok := aliases["Factory"]; ok {
+		t.Errorf("Factory must not be in the catalog")
+	}
+	manifestJSON, err := renderManifest(m)
+	if err != nil {
+		t.Fatalf("renderManifest: %v", err)
+	}
+	if !strings.Contains(string(manifestJSON), `"version": "2099a"`) {
+		t.Errorf("manifest missing version:\n%s", manifestJSON)
+	}
+	tables := string(renderTables(m))
+	if !strings.Contains(tables, `const timezoneCatalogVersion = "2099a"`) {
+		t.Errorf("tables missing version const:\n%s", tables)
+	}
+}
+
+func TestGenerateRejects(t *testing.T) {
+	for name, extra := range map[string]map[string]string{
+		"empty version":   {"version": "\n"},
+		"duplicate zone":  {"asia": "Zone Asia/Kolkata 5:30 - IST\nZone Asia/Kolkata 5:30 - IST\n"},
+		"duplicate link":  {"backward": "Link Etc/UTC UTC\nLink Etc/GMT UTC\n"},
+		"zone and link":   {"backward": "Link Asia/Kolkata Africa/Abidjan\n"},
+		"alias cycle":     {"backward": "Link Africa/Timbuktu Africa/Accra\n"},
+		"unknown target":  {"backward": "Link Mars/Olympus Africa/Accra\n"},
+		"host target":     {"backward": "Link Factory Africa/Accra\n"},
+		"missing factory": {"factory": "# none\n"},
+		"missing etc utc": {"etcetera": "Zone Etc/GMT 0 - GMT\n"},
+		"malformed zone":  {"asia": "Zone\n"},
+		"malformed link":  {"backward": "Link Etc/UTC\n"},
+		"lowercase clash": {"asia": "Zone Asia/Kolkata 5:30 - IST\nZone ASIA/KOLKATA 5:30 - IST\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := generate(writeRelease(t, extra)); err == nil {
+				t.Errorf("generate succeeded, want error")
+			}
+		})
+	}
+	if _, err := generate(t.TempDir()); err == nil {
+		t.Errorf("generate(empty dir) succeeded, want error")
+	}
+}
