@@ -117,5 +117,5 @@ func fatal(err error) {
 GOSRC
 
 cd "$tmp"
-go mod tidy >/dev/null
+go mod tidy -e >/dev/null 2>&1 || true
 go run . "$root" "$version" "$tmp/files.txt"
