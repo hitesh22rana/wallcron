@@ -1,0 +1,249 @@
+# wallcron
+
+A five-field cron parser and occurrence engine for Go, evaluated against
+wall-clock time in an explicit IANA timezone. Parser and occurrence
+engine only: no runner, no job execution, no storage.
+
+```go
+schedule, err := wallcron.Parse("30 9 * * MON-FRI", "Asia/Kolkata")
+if err != nil {
+    // errors.Is(err, wallcron.ErrInvalidExpression) or ErrInvalidTimezone
+}
+next := schedule.Next(time.Now()) // first occurrence strictly after, in UTC
+```
+
+Module: `github.com/hitesh22rana/wallcron`. Go 1.23 or later. Standard
+library only.
+
+## Why
+
+Most cron libraries answer "when does this fire" for a daemon. wallcron
+answers it for a stored schedule: parsing is deterministic and
+clock-independent, identity is a versioned canonical form you can hash
+for idempotency and change detection, timezone identifiers come from a
+fixed catalog instead of whatever the host happens to ship, and the
+daylight-saving semantics are a written contract with fixtures, not an
+accident of the implementation.
+
+## API
+
+```go
+const DefaultTimezone = "UTC"
+const MaxExpressionLength = 256
+const MaxTimezoneLength = 64
+const MaxStep = 10000
+
+var ErrInvalidExpression   // grammar, values, steps, length limit
+var ErrInvalidTimezone     // name outside the catalog, host names
+var ErrTimezoneUnavailable // catalog name, runtime data cannot load it
+var ErrNoOccurrence        // none within the search horizon
+
+func Parse(expression, timezone string) (*Schedule, error)
+func (s *Schedule) ValidateAt(after time.Time) error
+func (s *Schedule) Next(after time.Time) time.Time
+func NextAfter(expression, timezone string, after time.Time) (time.Time, error)
+func (s *Schedule) Expression() string
+func (s *Schedule) Timezone() string
+func (s *Schedule) Location() *time.Location
+func (s *Schedule) String() string
+func (s *Schedule) Canonical() string
+func Canonical(expression, timezone string) (string, error)
+func (s *Schedule) Equal(other *Schedule) bool
+func CanonicalTimezone(timezone string) (string, error)
+func TimezoneCatalogVersion() string
+```
+
+Every error wraps exactly one sentinel, with a specific message.
+`Schedule` is opaque, immutable and safe for concurrent use; the zero value and a nil
+`*Schedule` are invalid and methods panic on them, except
+`Equal(nil)` returns false. `Next` has the same shape as robfig/cron's
+`Schedule` interface (`Next(time.Time) time.Time`). No gocron
+compatibility is claimed.
+
+`Parse` never reads the clock and never checks that an occurrence
+exists, so stored, historical and impossible schedules all parse.
+Occurrence validation is explicit and anchored: `ValidateAt(after)` at
+your input-validation boundary, or `NextAfter` when you want the
+instant and the error together. `Next` returns the zero time when
+there is no occurrence within the horizon.
+
+Store `Expression()` and `Timezone()` and re-`Parse` on load. The
+canonical form is an identity key, not a storage format, and canonical
+strings are not parseable.
+
+## Grammar
+
+A named five-field dialect: minute, hour, day-of-month, month,
+day-of-week, or one descriptor (`@yearly`, `@annually`, `@monthly`,
+`@weekly`, `@daily`, `@midnight`, `@hourly`). Lists, ranges, steps
+(including `2/3`, meaning every 3 starting at 2), month and weekday
+names in any case, and day-of-week `7` for Sunday (ranges treat it
+positionally: `5-7` is Friday through Sunday). The timezone is a
+separate argument; an empty timezone means UTC.
+
+Rejected deliberately: seconds fields, `@every`, `TZ=`/`CRON_TZ=`
+prefixes, `?`/`L`/`W`/`#`, signed numbers, empty list items, reversed
+ranges, steps above `MaxStep`, and host-dependent timezone names
+(`Local`, `Factory`, `posix/...`, `right/...`).
+
+Limits are normalized-input byte lengths, measured after whitespace
+normalization (expression) and trimming (timezone). They do not bound
+raw input work: a service accepting untrusted input should bound raw
+size at its transport layer. `MaxStep` is a dialect restriction, not a
+scheduling limit.
+
+`Expression()` returns the whitespace-normalized expression with token
+spelling, case and descriptors preserved (`@daily` stays `@daily`,
+`mon` stays `mon`). Semantic normalization lives only in `Canonical()`.
+
+## Semantics contract
+
+### Star bit and the day rule
+
+A field carries the star bit iff its first character is `*`. So `*/2`,
+`*/1`, `*,5` and `*/2,3` carry it; `1-31`, `0-59`, `5,*` and `3,*/2`
+do not, regardless of the values selected. List reordering preserves
+equivalence only when it preserves each field's star bit: `*/5,0 1 * * *`
+and `0,*/5 1 * * *` select the same minutes but are different
+schedules (the first fires at both instants of a repeated wall time,
+the second only at the first). Tools that sort cron lists can change
+semantics.
+
+Day matching follows Vixie cron. If either day field carries the star
+bit, both must match, and a stepped set still restricts: `0 0 */2 * MON`
+is odd-date Mondays. Only when both day fields are restricted does
+either matching suffice: `0 0 1-31/2 * MON` is odd dates or Mondays.
+
+### Gaps and folds
+
+Wall times in a daylight-saving gap do not occur: no shifting to the
+transition instant, no catch-up firing. (Whether a missed run is
+delivered late is a runner policy, not an occurrence property.)
+
+For an ambiguous wall time during fall-back: if the minute or hour
+field carries the star bit, both instants occur; if both are fixed,
+only the first. This is the rule itself, not a cadence guarantee:
+wildcard schedules do not promise constant elapsed intervals across
+arbitrary transitions. On 2026-11-01 in America/New_York (fall back
+02:00 EDT to 01:00 EST, so 01:30 occurs at 05:30Z and 06:30Z):
+
+| Expression | Occurrences around the fold |
+| --- | --- |
+| `30 1 * * *` | 05:30Z only (fixed minute and hour) |
+| `0 * * * *` | 05:00Z, 06:00Z, 07:00Z (star hour: both 01:00 instants) |
+| `*/5 1 * * *` | every 5 minutes through both passes of hour 1 |
+| `0-59 1 * * *` | first pass of hour 1 only (fixed fields) |
+| `*/1 1 * * *` | every minute through both passes of hour 1 |
+| `0 0-23 * * *` | 05:00Z, then 07:00Z (fixed hour: 01:00 once) |
+
+The search walks wall dates, so midnight transitions, sub-hour shifts
+(Lord Howe, Chatham), multi-hour shifts (Troll), full-day skips
+(Pacific/Apia, 2011) and folds that cross midnight (America/Goose_Bay)
+are handled in wall-clock terms, with candidate instants compared as
+instants. Historical offsets with seconds work too: midnight in
+Europe/Paris in 1890 is 23:50:39Z.
+
+### Boundaries and horizon
+
+`Next` is strictly after its anchor; results are in UTC; compare with
+`time.Time.Equal`. The search examines wall dates from the anchor's
+local date (one earlier for both-folds schedules, whose second-fold
+occurrence can belong to the previous wall date) through the same local
+calendar date 146097 days (400 Gregorian years) later, inclusive.
+`ErrNoOccurrence` means "none found within the horizon under the
+timezone rules available at runtime", not permanent impossibility for
+timezone-dependent schedules: February 30 is calendar-impossible, while
+an all-gap schedule such as `* 2 1-7 10 */7` in Australia/Sydney is
+rule-dependent. Same sentinel, different cause. The zero instant
+(0001-01-01T00:00:00Z) is reserved as the absence sentinel and is
+outside the supported occurrence domain.
+
+### Equivalence and the canonical form
+
+`Canonical()` returns an opaque, versioned identity key with a `wc1:`
+prefix. `Equal` is canonical-string equality. This is normalized
+scheduling-rule equality, not "fires at the same instants": equal
+schedules occur identically under the same runtime timezone rules, but
+the converse is false.
+
+- The timezone compares by canonical catalog name, not offset rules:
+  Europe/Paris and Europe/Berlin compare distinct.
+- The fold mode is recorded outside UTC whether or not the zone ever
+  folds a selected wall time. One pinned exception: in UTC, which
+  never folds, `0 * * * *` and `0 0-23 * * *` compare equal; in
+  Asia/Kolkata and America/New_York they compare distinct.
+- Calendar-impossible schedules collapse: a day predicate matching no
+  date reduces to a single empty form per canonical timezone,
+  regardless of minute, hour and fold mode, so February 30 and
+  April 31 compare equal in the same timezone.
+- An all-gap schedule keeps its satisfiable predicate and compares
+  distinct from a calendar-impossible one.
+
+Stability: the `wc1` encoding and normalization are stable; a future
+normalization change is `wc2`, never a silent `wc1` change. Catalog
+identity changes (a canonical name becoming an alias, or the reverse)
+can still change a `wc1` string and are called out in release notes.
+
+### Timezone identity versus rules
+
+Three separately versioned inputs, kept separate:
+
+1. Catalog names and aliases, versioned by `TimezoneCatalogVersion()`
+   (IANA release the catalog was generated from, currently `2026f`).
+   The catalog is authoritative: a name outside it is
+   `ErrInvalidTimezone` even if the runtime could load it, and a
+   catalog name the runtime cannot load is `ErrTimezoneUnavailable`.
+   New zones arrive via catalog updates, classified by impact (added
+   name, removed name, changed canonical identity), not automatically
+   patch. `CanonicalTimezone` resolves against the catalog only and
+   never consults runtime zoneinfo.
+2. Runtime offset rules: system zoneinfo, `ZONEINFO`, the Go archive,
+   or an embedded `time/tzdata` fallback. The catalog bounds
+   identifiers, not runtime transition rules. This library does not
+   import `time/tzdata`; binaries that need availability on minimal
+   systems should. Importing it aids availability; it does not pin
+   rules.
+3. Browser/ICU rules, if you preview schedules in a browser: advisory
+   only, since ICU data moves independently. The server result is
+   authoritative.
+
+So `Parse` is clock-independent but runtime timezone availability
+dependent: the same input can parse on one host and fail with
+`ErrTimezoneUnavailable` on a host without timezone data.
+
+The catalog itself is committed module data at `data/timezones.json`
+(343 canonical names, 254 aliases), generated by `internal/tzgen` from
+a fixed IANA release profile that excludes `backzone`, so merged names
+such as Africa/Accra are aliases of Africa/Abidjan. Consumers that
+need the same catalog elsewhere (for example a dashboard) should copy
+it from the pinned module version and drift-check the copy.
+
+## Testing and fixtures
+
+- `testdata/semantics.json`: hand-authored fixtures, never
+  regenerated. Includes the deferred v0.2 `Prev` midnight-fold fixture
+  (America/Goose_Bay, 1988-10-30), verified by an independent
+  instant-scan oracle.
+- `testdata/corpus.json`: generated agreement corpus with metadata
+  (schema, canonical and catalog versions, generator, offset-rule
+  dataset note), regenerated by `internal/corpusgen` and reviewed on
+  every diff. Generated values never overwrite hand-authored ones.
+- An independent brute-force oracle sweeps transition weekends across
+  sub-hour, multi-hour, midnight and full-day shift zones.
+- Fuzz properties: parse never panics, round-trip identity, `Next`
+  strictly after, reflexive equivalence.
+
+## Roadmap
+
+- v0.2: `Matches` (local wall-time alignment), then `Prev` with an
+  independent reverse-search oracle. Reverse search must account for
+  later local dates whose first-fold instants precede the anchor (see
+  the Goose Bay fixture).
+- v0.3: iteration (`NextN`, `Between` as `iter.Seq`), `Timezones()`.
+- Deferred until a real consumer exists: field introspection,
+  serialization, fold/gap policy options, a seconds field. Dropped:
+  runner, `@every`, Quartz extensions, natural-language descriptions.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
