@@ -1,0 +1,55 @@
+package wallcron_test
+
+import (
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/hitesh22rana/wallcron"
+)
+
+func ExampleParse() {
+	schedule, err := wallcron.Parse("30 9 * * MON-FRI", "Asia/Kolkata")
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(schedule.Expression(), schedule.Timezone())
+	fmt.Println(schedule.Next(time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)).Format(time.RFC3339))
+	// Output:
+	// 30 9 * * MON-FRI Asia/Kolkata
+	// 2026-01-02T04:00:00Z
+}
+
+func ExampleNextAfter() {
+	next, err := wallcron.NextAfter("@daily", "America/New_York", time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC))
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(next.Format(time.RFC3339))
+	// Output: 2026-01-02T05:00:00Z
+}
+
+func ExampleSchedule_ValidateAt() {
+	// Parse accepts an impossible schedule; validation is explicit and
+	// anchored.
+	schedule, err := wallcron.Parse("0 0 30 2 *", "UTC")
+	if err != nil {
+		panic(err)
+	}
+	err = schedule.ValidateAt(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	fmt.Println(errors.Is(err, wallcron.ErrNoOccurrence))
+	// Output: true
+}
+
+func ExampleSchedule_Canonical() {
+	a, _ := wallcron.Parse("@daily", "Etc/UTC")
+	b, _ := wallcron.Parse("0 0 * * *", "UTC")
+	fmt.Println(a.Equal(b), a.Canonical() == b.Canonical())
+	// Output: true true
+}
+
+func ExampleCanonicalTimezone() {
+	name, err := wallcron.CanonicalTimezone("us/eastern")
+	fmt.Println(name, err, wallcron.TimezoneCatalogVersion())
+	// Output: America/New_York <nil> 2026f
+}
