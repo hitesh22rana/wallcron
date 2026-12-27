@@ -37,8 +37,8 @@
 //
 // A Schedule is immutable, safe for concurrent use, and must be
 // constructed with Parse. The zero value and a nil *Schedule are
-// invalid: methods panic on them, except that Equal(nil) returns
-// false. Store the expression and timezone
+// invalid: every method panics on a nil or zero receiver. On a valid
+// receiver, Equal(nil) returns false. Store the expression and timezone
 // (Schedule.Expression and Schedule.Timezone) and re-Parse on load; the
 // canonical form is an identity key, not a storage format.
 package wallcron
@@ -154,8 +154,9 @@ type parsedField struct {
 }
 
 // Schedule is a parsed cron schedule. It is opaque and immutable; the
-// zero value is invalid and methods panic on it (Equal(nil) is the one
-// exception, returning false). Construct schedules with Parse.
+// zero value is invalid and every method panics on a nil or zero
+// receiver; on a valid receiver, Equal(nil) returns false. Construct
+// schedules with Parse.
 type Schedule struct {
 	expression string
 	canonical  string
@@ -249,15 +250,15 @@ func parseExpression(expression string) (string, []parsedField, error) {
 }
 
 // ValidateAt reports ErrNoOccurrence if the schedule has no occurrence
-// strictly after after within the search horizon. It is the explicit
-// input-validation boundary: Parse accepts impossible schedules, so a
+// strictly after after within the search horizon. The zero instant is
+// reserved as the absence sentinel and is not a supported occurrence.
+// It is the explicit input-validation boundary: Parse accepts impossible schedules, so a
 // caller accepting new schedules validates them anchored at its own
 // reference time.
 func (s *Schedule) ValidateAt(after time.Time) error {
 	s.mustValid()
 	if s.Next(after).IsZero() {
-		return fmt.Errorf("%w: cron expression %q has no occurrence after %s in timezone %s; check the scheduled time as well as the day-of-month and month fields",
-			ErrNoOccurrence, s.expression, after.Format(time.RFC3339), s.timezone)
+		return s.noOccurrenceError(after)
 	}
 	return nil
 }
@@ -273,10 +274,14 @@ func NextAfter(expression, timezone string, after time.Time) (time.Time, error) 
 	}
 	next := schedule.Next(after)
 	if next.IsZero() {
-		return time.Time{}, fmt.Errorf("%w: cron expression %q has no occurrence after %s in timezone %s; check the scheduled time as well as the day-of-month and month fields",
-			ErrNoOccurrence, schedule.expression, after.Format(time.RFC3339), schedule.timezone)
+		return time.Time{}, schedule.noOccurrenceError(after)
 	}
 	return next, nil
+}
+
+func (s *Schedule) noOccurrenceError(after time.Time) error {
+	return fmt.Errorf("%w: cron expression %q has no occurrence after %s in timezone %s; check the scheduled time as well as the day-of-month and month fields",
+		ErrNoOccurrence, s.expression, after.Format(time.RFC3339), s.timezone)
 }
 
 // Expression returns the whitespace-normalized cron expression as

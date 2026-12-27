@@ -313,3 +313,32 @@ func TestScheduleConcurrentUse(t *testing.T) {
 		<-done
 	}
 }
+
+// TestZeroInstantIsReserved pins the absence sentinel: it is never
+// returned as an occurrence, and anchors before it still find the next
+// supported occurrence instead of reporting no occurrence.
+func TestZeroInstantIsReserved(t *testing.T) {
+	anchor := time.Time{}.Add(-time.Second)
+	for _, test := range []struct {
+		expression string
+		want       time.Time
+	}{
+		{"* * * * *", time.Time{}.Add(time.Minute)},
+		{"0 0 * * *", time.Time{}.Add(24 * time.Hour)},
+	} {
+		schedule, err := wallcron.Parse(test.expression, "UTC")
+		if err != nil {
+			t.Fatalf("Parse(%q): %v", test.expression, err)
+		}
+		if got := schedule.Next(anchor); !got.Equal(test.want) {
+			t.Errorf("Next(%q, before zero) = %v, want %v", test.expression, got, test.want)
+		}
+		if validateErr := schedule.ValidateAt(anchor); validateErr != nil {
+			t.Errorf("ValidateAt(%q, before zero): %v, want nil", test.expression, validateErr)
+		}
+		got, err := wallcron.NextAfter(test.expression, "UTC", anchor)
+		if err != nil || !got.Equal(test.want) {
+			t.Errorf("NextAfter(%q, before zero) = %v, %v; want %v, nil", test.expression, got, err, test.want)
+		}
+	}
+}

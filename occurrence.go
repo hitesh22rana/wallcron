@@ -5,7 +5,9 @@ import "time"
 // Next returns the first occurrence strictly after after, in UTC, or the
 // zero time when the schedule has no occurrence within the search
 // horizon (NextAfter reports that case as an error wrapping
-// ErrNoOccurrence).
+// ErrNoOccurrence). The zero instant itself is reserved as that absence
+// sentinel and never returned as an occurrence: an anchor before it
+// yields the next supported occurrence after it.
 //
 // The search walks wall-clock dates in the schedule's timezone, starting
 // at the reference time's local date: one date earlier for a
@@ -47,6 +49,12 @@ import "time"
 // matching date, each evaluation re-deriving the zone rules for a
 // far-future year.
 func (s *Schedule) Next(after time.Time) time.Time {
+	return s.nextWithin(after, nextHorizonDays)
+}
+
+// nextWithin is Next with an explicit horizon in wall-date offsets, so
+// tests can pin the inclusive endpoint without a 400-year fixture.
+func (s *Schedule) nextWithin(after time.Time, horizonDays int) time.Time {
 	s.mustValid()
 	reference := after.In(s.location)
 	year, month, day := reference.Date()
@@ -71,7 +79,7 @@ func (s *Schedule) Next(after time.Time) time.Time {
 	monthMask := s.fields[monthField].mask
 	var best time.Time
 	found := false
-	for offset <= nextHorizonDays {
+	for offset <= horizonDays {
 		if found && !time.Date(year, month, day, 0, 0, 0, 0, time.UTC).Add(-24*time.Hour).Before(best) {
 			// Every candidate on this and later wall dates is at
 			// or after best (see the bound above), so best is the
@@ -180,7 +188,7 @@ func (s *Schedule) nextOnDay(year int, month time.Month, day int, after time.Tim
 				if i+1 < len(segments) && !candidate.Before(segments[i+1].start) {
 					continue
 				}
-				if candidate.After(after) && (!found || candidate.Before(best)) {
+				if isOccurrenceCandidate(candidate, after, best, found) {
 					best, found = candidate, true
 					if len(segments) == 1 {
 						return best.UTC(), true
@@ -193,6 +201,14 @@ func (s *Schedule) nextOnDay(year int, month time.Month, day int, after time.Tim
 		}
 	}
 	return best.UTC(), found
+}
+
+// isOccurrenceCandidate reports whether candidate is a supported
+// occurrence strictly after after that beats the best found so far.
+// The zero instant is the absence sentinel, never an occurrence, even
+// for anchors before it.
+func isOccurrenceCandidate(candidate, after, best time.Time, found bool) bool {
+	return !candidate.IsZero() && candidate.After(after) && (!found || candidate.Before(best))
 }
 
 // offsetSegment is a span of instants over which a location's UTC

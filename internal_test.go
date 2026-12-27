@@ -43,6 +43,37 @@ func TestNextHorizonDaysIsFullGregorianCycle(t *testing.T) {
 	}
 }
 
+// TestNextWithinHorizonEndpointIsInclusive pins the inclusive horizon
+// bound: an occurrence exactly horizonDays after the anchor date is
+// found, and one day less of horizon misses it. Mutating the loop bound
+// from <= to < must fail here.
+func TestNextWithinHorizonEndpointIsInclusive(t *testing.T) {
+	schedule, err := Parse("0 0 8 1 *", "UTC")
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	anchor := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
+	want := time.Date(2026, time.January, 8, 0, 0, 0, 0, time.UTC)
+	if got := schedule.nextWithin(anchor, 7); !got.Equal(want) {
+		t.Errorf("nextWithin(horizon 7) = %v, want endpoint %v", got, want)
+	}
+	if got := schedule.nextWithin(anchor, 6); !got.IsZero() {
+		t.Errorf("nextWithin(horizon 6) = %v, want zero", got)
+	}
+	// Both-folds schedules start one date earlier; the endpoint is
+	// still the anchor date plus the horizon.
+	bothFolds, err := Parse("0 * 8 1 *", "UTC")
+	if err != nil {
+		t.Fatalf("Parse both-folds: %v", err)
+	}
+	if got := bothFolds.nextWithin(anchor, 7); !got.Equal(want) {
+		t.Errorf("both-folds nextWithin(horizon 7) = %v, want endpoint %v", got, want)
+	}
+	if got := bothFolds.nextWithin(anchor, 6); !got.IsZero() {
+		t.Errorf("both-folds nextWithin(horizon 6) = %v, want zero", got)
+	}
+}
+
 // TestTimezoneIndexCollisionDetection pins the lowercase index builder:
 // names folding to the same lowercase form may merge only when they
 // denote the same canonical zone; a collision denoting two zones is a
