@@ -14,7 +14,9 @@ behaviour, check the affected contract clauses and update them together
 with code, fixtures and corpus:
 
 - Star bit is first-character of the field. `*/5,0` and `0,*/5` differ.
-  List reordering is not semantics-preserving in general.
+  List reordering is not semantics-preserving in general. Descriptors
+  are lowercase only (`@DAILY` is rejected); month and weekday names
+  accept any case.
 - Day rule: either day field starred means AND (stepped sets still
   restrict); both restricted means OR.
 - Gap wall times do not occur. Fold: star minute or hour means both

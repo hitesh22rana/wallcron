@@ -3,7 +3,8 @@
 //
 // A schedule is a standard five-field cron expression (minute, hour,
 // day-of-month, month, day-of-week) or one of the descriptors @yearly,
-// @annually, @monthly, @weekly, @daily, @midnight and @hourly, evaluated
+// @annually, @monthly, @weekly, @daily, @midnight and @hourly
+// (descriptors are lowercase only), evaluated
 // against wall-clock time in an explicit timezone. Lists, ranges, steps
 // and month/weekday names are supported, as is day-of-week 7 for Sunday.
 // Seconds fields, @every, TZ=/CRON_TZ= prefixes, "?" placeholders and

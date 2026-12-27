@@ -44,6 +44,7 @@
     {"name": "posix prefix rejected", "kind": "timezoneError", "input": "posix/UTC", "error": "ErrInvalidTimezone"},
     {"name": "seconds field rejected", "kind": "parseError", "expression": "0 0 0 * * *", "timezone": "UTC", "error": "ErrInvalidExpression"},
     {"name": "every rejected", "kind": "parseError", "expression": "@every 1h", "timezone": "UTC", "error": "ErrInvalidExpression"},
+    {"name": "descriptor case rejected", "kind": "parseError", "expression": "@DAILY", "timezone": "UTC", "error": "ErrInvalidExpression"},
     {"name": "tz prefix rejected", "kind": "parseError", "expression": "TZ=UTC 0 9 * * *", "timezone": "UTC", "error": "ErrInvalidExpression"},
     {"name": "normalization preserves spelling", "kind": "parse", "expression": "  30   9 * * mon-fri ", "timezone": "asia/kolkata", "wantExpression": "30 9 * * mon-fri", "wantTimezone": "Asia/Kolkata"}
   ]
