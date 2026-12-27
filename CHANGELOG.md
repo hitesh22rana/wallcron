@@ -26,3 +26,13 @@ catalog versions are listed explicitly.
 - Hand-authored semantics fixtures (`testdata/semantics.json`),
   including the deferred v0.2 `Prev` midnight-fold fixture, and a
   generated agreement corpus (`testdata/corpus.json`) with metadata.
+- Standalone-binary timezone smoke consumers under `testdata/smoke/`,
+  run in Windows CI with runtime zoneinfo hidden, proving
+  `ErrTimezoneUnavailable` without embedded data and success with
+  `time/tzdata` imported.
+
+### Fixed
+
+- The reserved zero instant is never returned as an occurrence, and
+  anchors before it find the next supported occurrence instead of
+  reporting `ErrNoOccurrence`.

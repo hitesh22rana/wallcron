@@ -16,7 +16,7 @@ with code, fixtures and corpus:
 - Star bit is first-character of the field. `*/5,0` and `0,*/5` differ.
   List reordering is not semantics-preserving in general. Descriptors
   are lowercase only (`@DAILY` is rejected); month and weekday names
-  accept any case.
+  are three-letter abbreviations in any case.
 - Day rule: either day field starred means AND (stepped sets still
   restrict); both restricted means OR.
 - Gap wall times do not occur. Fold: star minute or hour means both
@@ -40,10 +40,10 @@ with code, fixtures and corpus:
   catalog only; identity never loads runtime rules.
 - `Parse` never reads the clock and never checks occurrence.
   Validation is explicit and anchored (`ValidateAt`, `NextAfter`).
-- Zero and nil `Schedule` panic on every method except `Equal(nil)`,
-  which returns false. Storage is expression plus timezone; canonical
-  strings are identity keys, not a storage format, and are not
-  parseable.
+- Every method panics on a nil or zero `Schedule` receiver. On a
+  valid receiver, `Equal(nil)` returns false. Storage is expression
+  plus timezone; canonical strings are identity keys, not a storage
+  format, and are not parseable.
 
 ## Fixtures and generated data
 
@@ -71,18 +71,22 @@ with code, fixtures and corpus:
 - CI: Go floor (1.23) and latest stable, Linux/macOS/Windows, race,
   vet, golangci-lint, govulncheck, coverage gate, module archive
   verification. Security tooling runs on a supported compiler.
-- Lint tools are managed by the Makefile: `make lint` installs the
-  pinned golangci-lint v2 release into `.bin/` and runs it with
-  `.golangci.yaml`. Keep the pin on the latest v2 release.
+- Lint and security tools are managed by the Makefile: `make lint`
+  installs the pinned golangci-lint v2 release into `.bin/` and runs
+  it with `.golangci.yaml`; `make govulncheck` installs the pinned
+  govulncheck release. Keep both pins on their latest releases.
 - No em dashes anywhere: code, comments, docs, commit messages.
 - Avoid Go features above the 1.23 floor in the core package (no
   `b.Loop`, no `iter` until v0.3 raises the question deliberately).
 
 ## Releases
 
-Verify module archive contents with
-`scripts/verify-module-archive.sh` before tagging (manifest, fixtures
-and corpus included), then verify pkg.go.dev and the proxy archive
-after tagging. Do not claim gocron compatibility without a verified
-adapter against a pinned version; the robfig/cron `Next` shape is the
-only compatibility claim, pinned by a compile assertion.
+Before tagging: rehearse the Chronoverse consumer migration with a
+local `replace` (acceptance boundary via `ValidateAt`, replay via plain
+`Parse`, dashboard catalog parity), run the standalone timezone smoke
+test in CI, and verify module archive contents with
+`scripts/verify-module-archive.sh` (manifest, fixtures and corpus
+included). After tagging, verify pkg.go.dev and the proxy archive. Do
+not claim gocron compatibility without a verified adapter against a
+pinned version; the robfig/cron `Next` shape is the only compatibility
+claim, pinned by a compile assertion.
