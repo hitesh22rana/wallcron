@@ -93,7 +93,7 @@ func (s *Schedule) nextWithin(after time.Time, horizon int) time.Time {
 		if monthMask&(1<<uint(month)) == 0 {
 			step = lastDay - day + 1
 		} else if s.matchesDay(day, weekday) {
-			if instant := s.nextOnDay(year, month, day, after); !instant.IsZero() && (best.IsZero() || instant.Before(best)) {
+			if instant := s.nextOnDay(year, month, day, after); earlierOccurrence(instant, best) {
 				best = instant
 			}
 		}
@@ -169,7 +169,7 @@ func (s *Schedule) prevWithin(before time.Time, horizon int) time.Time {
 		if monthMask&(1<<uint(month)) == 0 {
 			step = day
 		} else if s.matchesDay(day, weekday) {
-			if instant := s.prevOnDay(year, month, day, before); !instant.IsZero() && (best.IsZero() || instant.After(best)) {
+			if instant := s.prevOnDay(year, month, day, before); laterOccurrence(instant, best) {
 				best = instant
 			}
 		}
@@ -227,7 +227,7 @@ func (s *Schedule) prevOnDay(year int, month time.Month, day int, before time.Ti
 				if !ok {
 					continue
 				}
-				if isPrevCandidate(candidate, before, best) {
+				if candidate.Before(before) && laterOccurrence(candidate, best) {
 					best = candidate
 					if len(segments) == 1 {
 						return best.UTC()
@@ -240,13 +240,6 @@ func (s *Schedule) prevOnDay(year int, month time.Month, day int, before time.Ti
 		}
 	}
 	return best.UTC()
-}
-
-// isPrevCandidate reports whether candidate is a supported occurrence
-// strictly before before that beats the best found so far. The zero
-// instant is the absence sentinel, never an occurrence.
-func isPrevCandidate(candidate, before, best time.Time) bool {
-	return !candidate.IsZero() && candidate.Before(before) && (best.IsZero() || candidate.After(best))
 }
 
 // matchesDay reports whether a day-of-month/weekday pair in a selected
@@ -313,7 +306,7 @@ func (s *Schedule) nextOnDay(year int, month time.Month, day int, after time.Tim
 				if !ok {
 					continue
 				}
-				if isOccurrenceCandidate(candidate, after, best) {
+				if candidate.After(after) && earlierOccurrence(candidate, best) {
 					best = candidate
 					if len(segments) == 1 {
 						return best.UTC()
@@ -328,12 +321,14 @@ func (s *Schedule) nextOnDay(year int, month time.Month, day int, after time.Tim
 	return best.UTC()
 }
 
-// isOccurrenceCandidate reports whether candidate is a supported
-// occurrence strictly after after that beats the best found so far.
-// The zero instant is the absence sentinel, never an occurrence, even
-// for anchors before it.
-func isOccurrenceCandidate(candidate, after, best time.Time) bool {
-	return !candidate.IsZero() && candidate.After(after) && (best.IsZero() || candidate.Before(best))
+// Zero means no occurrence, so any nonzero candidate beats it in
+// either direction, including occurrences before year 1.
+func earlierOccurrence(candidate, best time.Time) bool {
+	return !candidate.IsZero() && (best.IsZero() || candidate.Before(best))
+}
+
+func laterOccurrence(candidate, best time.Time) bool {
+	return !candidate.IsZero() && (best.IsZero() || candidate.After(best))
 }
 
 // offsetSegment is a span of instants over which a location's UTC
