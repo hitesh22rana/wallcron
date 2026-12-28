@@ -66,6 +66,7 @@ func TestZeroAndNilSchedulePanic(t *testing.T) {
 	for _, schedule := range []*wallcron.Schedule{nilSchedule, zero} {
 		methods := map[string]func(){
 			"Next":       func() { _ = schedule.Next(after) },
+			"Prev":       func() { _ = schedule.Prev(after) },
 			"Matches":    func() { _ = schedule.Matches(after) },
 			"ValidateAt": func() { _ = schedule.ValidateAt(after) }, //nolint:errcheck // panic expected before any error return
 			"Expression": func() { _ = schedule.Expression() },

@@ -106,6 +106,15 @@ func BenchmarkWorstCases(b *testing.B) {
 				}
 			}
 		})
+		b.Run("PrevBefore/"+tc.name, func(b *testing.B) {
+			for i := 0; i < b.N; i++ {
+				// The all-gap Sydney case occurred historically, so
+				// only the calendar-impossible case is guaranteed
+				// no occurrence in reverse; either outcome is a
+				// valid benchmark result here.
+				_, _ = wallcron.PrevBefore(tc.expression, tc.timezone, tc.after) //nolint:errcheck // either outcome is valid, see above
+			}
+		})
 		b.Run("NextAfter/"+tc.name, func(b *testing.B) {
 			for i := 0; i < b.N; i++ {
 				_, err := wallcron.NextAfter(tc.expression, tc.timezone, tc.after)

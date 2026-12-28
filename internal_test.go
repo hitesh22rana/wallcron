@@ -74,6 +74,43 @@ func TestNextWithinHorizonEndpointIsInclusive(t *testing.T) {
 	}
 }
 
+// TestPrevWithinHorizonEndpointIsInclusive mirrors the Next endpoint
+// pin in reverse.
+func TestPrevWithinHorizonEndpointIsInclusive(t *testing.T) {
+	schedule, err := Parse("0 0 1 1 *", "UTC")
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	anchor := time.Date(2026, time.January, 8, 0, 0, 0, 0, time.UTC)
+	want := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
+	if got := schedule.prevWithin(anchor, 7); !got.Equal(want) {
+		t.Errorf("prevWithin(horizon 7) = %v, want endpoint %v", got, want)
+	}
+	if got := schedule.prevWithin(anchor, 6); !got.IsZero() {
+		t.Errorf("prevWithin(horizon 6) = %v, want zero", got)
+	}
+	bothFolds, err := Parse("0 * 1 1 *", "UTC")
+	if err != nil {
+		t.Fatalf("Parse both-folds: %v", err)
+	}
+	// Hourly on the endpoint date: latest is 23:00 that date.
+	hourlyWant := time.Date(2026, time.January, 1, 23, 0, 0, 0, time.UTC)
+	if got := bothFolds.prevWithin(anchor, 7); !got.Equal(hourlyWant) {
+		t.Errorf("both-folds prevWithin(horizon 7) = %v, want %v", got, hourlyWant)
+	}
+	if got := bothFolds.prevWithin(anchor, 6); !got.IsZero() {
+		t.Errorf("both-folds prevWithin(horizon 6) = %v, want zero", got)
+	}
+	// Horizon through month skips: Mar 1 minus 59 days is Jan 1.
+	march := time.Date(2026, time.March, 1, 0, 0, 0, 0, time.UTC)
+	if got := schedule.prevWithin(march, 59); !got.Equal(want) {
+		t.Errorf("prevWithin(march, horizon 59) = %v, want endpoint %v", got, want)
+	}
+	if got := schedule.prevWithin(march, 58); !got.IsZero() {
+		t.Errorf("prevWithin(march, horizon 58) = %v, want zero", got)
+	}
+}
+
 // TestTimezoneIndexCollisionDetection pins the lowercase index builder:
 // names folding to the same lowercase form may merge only when they
 // denote the same canonical zone; a collision denoting two zones is a

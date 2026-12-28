@@ -29,8 +29,9 @@
 // resolution, never reads the clock, and never checks that an occurrence
 // exists, so stored, historical and impossible schedules all parse.
 // Occurrence validation is explicit and anchored: ValidateAt and
-// NextAfter. Matches reports whether an instant is an occurrence, by
-// local wall time. Timezone names are resolved against the built-in catalog
+// NextAfter. Prev mirrors Next in reverse, and Matches reports
+// whether an instant is an occurrence, by local wall time. Timezone
+// names are resolved against the built-in catalog
 // (see TimezoneCatalogVersion), which bounds identifiers only; the
 // transition rules themselves come from the runtime timezone database.
 // Parse is therefore clock-independent but runtime timezone availability
@@ -279,6 +280,26 @@ func NextAfter(expression, timezone string, after time.Time) (time.Time, error) 
 		return time.Time{}, schedule.noOccurrenceError(after)
 	}
 	return next, nil
+}
+
+// PrevBefore parses the schedule and returns the last occurrence
+// strictly before before, in UTC. It errors with ErrNoOccurrence when
+// the schedule has no occurrence within the search horizon.
+func PrevBefore(expression, timezone string, before time.Time) (time.Time, error) {
+	schedule, err := Parse(expression, timezone)
+	if err != nil {
+		return time.Time{}, err
+	}
+	prev := schedule.Prev(before)
+	if prev.IsZero() {
+		return time.Time{}, schedule.noPrevOccurrenceError(before)
+	}
+	return prev, nil
+}
+
+func (s *Schedule) noPrevOccurrenceError(before time.Time) error {
+	return fmt.Errorf("%w: cron expression %q has no occurrence before %s in timezone %s; check the scheduled time as well as the day-of-month and month fields",
+		ErrNoOccurrence, s.expression, before.Format(time.RFC3339), s.timezone)
 }
 
 func (s *Schedule) noOccurrenceError(after time.Time) error {

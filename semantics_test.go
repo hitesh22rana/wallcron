@@ -28,7 +28,6 @@ type scheduleRef struct {
 type semanticsCase struct {
 	Name           string       `json:"name"`
 	Kind           string       `json:"kind"`
-	Status         string       `json:"status"`
 	Expression     string       `json:"expression"`
 	Timezone       string       `json:"timezone"`
 	After          string       `json:"after"`
@@ -120,14 +119,15 @@ func runSemanticsCase(t *testing.T, tc *semanticsCase) {
 		// The fixture pins the Prev contract,
 		// including the midnight-fold case where the previous
 		// occurrence sits on a later local date than the anchor; the
-		// expected value is verified against an independent
-		// instant-scan oracle so the fixture itself is proven.
-		if tc.Status != "deferred" {
-			t.Fatalf("prev fixture status = %q, want deferred", tc.Status)
+		// expected value is verified against the library and an
+		// independent instant-scan oracle so the fixture is proven.
+		got, err := wallcron.PrevBefore(tc.Expression, tc.Timezone, parseTime(tc.Before))
+		if err != nil {
+			t.Fatalf("PrevBefore: %v", err)
 		}
-		got := oraclePrev(t, tc.Expression, tc.Timezone, parseTime(tc.Before))
-		if want := parseTime(tc.Want); !got.Equal(want) {
-			t.Errorf("oracle prev = %s, fixture want %s", got.Format(time.RFC3339), tc.Want)
+		oracle := oraclePrev(t, tc.Expression, tc.Timezone, parseTime(tc.Before))
+		if want := parseTime(tc.Want); !got.Equal(want) || !oracle.Equal(want) {
+			t.Errorf("prev = %s, oracle = %s, fixture want %s", got.Format(time.RFC3339), oracle.Format(time.RFC3339), tc.Want)
 		}
 	case "canonical":
 		got, err := wallcron.Canonical(tc.Expression, tc.Timezone)
