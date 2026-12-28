@@ -20,7 +20,7 @@ catalog versions are listed explicitly.
   through `Parse`.
 - Five sentinel errors: `ErrInvalidExpression`, `ErrInvalidTimezone`,
   `ErrTimezoneUnavailable`, `ErrNoOccurrence`, `ErrInvalidSchedule`.
-  Every error wraps exactly one.
+  Every error returned by the package wraps exactly one.
 - Package-level `Canonical`, `CanonicalTimezone` and `Timezones`
   resolve against the catalog only and never load runtime timezone
   rules; operations that load runtime rules (`Parse`, `NextAfter`,

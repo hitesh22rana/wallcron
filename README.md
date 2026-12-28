@@ -66,7 +66,8 @@ func (s Schedule) MarshalText() ([]byte, error)
 func (s *Schedule) UnmarshalText(text []byte) error
 ```
 
-Every error wraps exactly one sentinel, with a specific message.
+Every error returned by this package wraps exactly one sentinel,
+with a specific message.
 `Schedule` is opaque, immutable after construction and safe for
 concurrent use (do not unmarshal into one concurrently with using
 it); the zero value and a nil `*Schedule` are invalid and every method panics on a nil or zero
@@ -125,8 +126,13 @@ then goes through `Parse`: expression spelling and descriptors are
 preserved, timezone aliases and letter case canonicalize, impossible
 schedules round-trip, and a timezone the runtime cannot load fails
 with `ErrTimezoneUnavailable`. A failed load leaves the receiver
-unchanged. Field whitespace normalizes through `Parse`, so padded
-values load, but an empty or whitespace-only field is structural and
+unchanged. Those guarantees apply to the `Schedule` unmarshal
+methods themselves: `encoding/json` may reject malformed JSON with
+its own syntax error before invoking them, and may allocate a
+pointer destination before a failed load, leaving it non-nil and
+pointing at a zero `Schedule`.
+Field whitespace normalizes through `Parse`, so padded values
+load, but an empty or whitespace-only field is structural and
 never falls back to UTC. The form carries no version marker: it is
 an expression plus a timezone, and adding a field later is a
 breaking change for older readers, which reject unknown fields
