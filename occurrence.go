@@ -78,7 +78,7 @@ func (s *Schedule) nextWithin(after time.Time, horizon int) time.Time {
 	// that never occurs) is a bounded loop over selected-month days. The
 	// inclusive bound examines the reference date plus the same calendar
 	// date one Gregorian cycle later.
-	monthMask := s.fields[monthField].mask
+	months := s.fields[monthField]
 	var best time.Time
 	for offset <= horizon {
 		if !best.IsZero() && !time.Date(year, month, day, 0, 0, 0, 0, time.UTC).Add(-24*time.Hour).Before(best) {
@@ -90,7 +90,7 @@ func (s *Schedule) nextWithin(after time.Time, horizon int) time.Time {
 		}
 		lastDay := daysInMonth(year, int(month))
 		step := 1
-		if monthMask&(1<<uint(month)) == 0 {
+		if !months.contains(int(month)) {
 			step = lastDay - day + 1
 		} else if s.matchesDay(day, weekday) {
 			if instant := s.nextOnDay(year, month, day, after); earlierOccurrence(instant, best) {
@@ -159,14 +159,14 @@ func (s *Schedule) prevWithin(before time.Time, horizon int) time.Time {
 	year, month, day = next.Date()
 	weekday = (weekday + 1) % 7
 	offset := 1
-	monthMask := s.fields[monthField].mask
+	months := s.fields[monthField]
 	var best time.Time
 	for offset >= -horizon {
 		if !best.IsZero() && prevDateExhausted(time.Date(year, month, day, 0, 0, 0, 0, time.UTC), best) {
 			return best
 		}
 		step := 1
-		if monthMask&(1<<uint(month)) == 0 {
+		if !months.contains(int(month)) {
 			step = day
 		} else if s.matchesDay(day, weekday) {
 			if instant := s.prevOnDay(year, month, day, before); laterOccurrence(instant, best) {
@@ -242,6 +242,10 @@ func (s *Schedule) prevOnDay(year int, month time.Month, day int, before time.Ti
 	return best.UTC()
 }
 
+func (f parsedField) contains(value int) bool {
+	return f.mask&(1<<uint(value)) != 0
+}
+
 // matchesDay reports whether a day-of-month/weekday pair in a selected
 // month matches the day fields under the star/AND versus
 // restricted/OR rule (see the package doc); a stepped star field's
@@ -249,8 +253,8 @@ func (s *Schedule) prevOnDay(year int, month time.Month, day int, before time.Ti
 func (s *Schedule) matchesDay(day, weekday int) bool {
 	dayOfMonth := s.fields[dayOfMonthField]
 	dayOfWeek := s.fields[dayOfWeekField]
-	dayOfMonthMatches := dayOfMonth.mask&(1<<uint(day)) != 0
-	dayOfWeekMatches := dayOfWeek.mask&(1<<uint(weekday)) != 0
+	dayOfMonthMatches := dayOfMonth.contains(day)
+	dayOfWeekMatches := dayOfWeek.contains(weekday)
 	if dayOfMonth.star || dayOfWeek.star {
 		return dayOfMonthMatches && dayOfWeekMatches
 	}
@@ -402,9 +406,9 @@ func (s *Schedule) Matches(instant time.Time) bool {
 	if local.Second() != 0 || local.Nanosecond() != 0 {
 		return false
 	}
-	if s.fields[minuteField].mask&(1<<uint(local.Minute())) == 0 ||
-		s.fields[hourField].mask&(1<<uint(local.Hour())) == 0 ||
-		s.fields[monthField].mask&(1<<uint(local.Month())) == 0 ||
+	if !s.fields[minuteField].contains(local.Minute()) ||
+		!s.fields[hourField].contains(local.Hour()) ||
+		!s.fields[monthField].contains(int(local.Month())) ||
 		!s.matchesDay(local.Day(), int(local.Weekday())) {
 		return false
 	}
