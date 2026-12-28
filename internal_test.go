@@ -265,6 +265,7 @@ func TestTimezoneManifestStrictDecoding(t *testing.T) {
 		"trailing value":      `{"version":"2026f"} {"version":"2026f"}`,
 		"alias pair short":    `{"aliases":[["A"]]}`,
 		"alias pair long":     `{"aliases":[["A","B","C"]]}`,
+		"null alias pair":     `{"aliases":[null]}`,
 		"top-level null":      `null`,
 	} {
 		if _, err := decodeTimezoneManifest([]byte(contents)); err == nil {

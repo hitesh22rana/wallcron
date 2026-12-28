@@ -127,6 +127,7 @@ func TestParseManifestStrictDecoding(t *testing.T) {
 		"trailing value":      `{"version":"2099a"} {"version":"2099a"}`,
 		"alias pair short":    `{"aliases":[["A"]]}`,
 		"alias pair long":     `{"aliases":[["A","B","C"]]}`,
+		"null alias pair":     `{"aliases":[null]}`,
 		"top-level null":      `null`,
 	} {
 		if _, err := parseManifest([]byte(contents)); err == nil {

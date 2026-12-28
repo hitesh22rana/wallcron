@@ -7,9 +7,11 @@
 //
 // Supported target shapes are the plain data types used by those
 // files: structs with plain exported fields, pointers, slices,
-// fixed-size arrays (exact length enforced) and scalars. Embedded
-// fields, duplicate json tag names and custom unmarshaler types
-// (json.Unmarshaler and encoding.TextUnmarshaler) are rejected loudly instead of diverging from encoding/json.
+// fixed-size arrays (exact length enforced, null is not a
+// substitute) and scalars. Embedded fields, duplicate json tag
+// names and custom unmarshaler types (json.Unmarshaler and
+// encoding.TextUnmarshaler) are rejected loudly instead of
+// diverging from encoding/json.
 package strictjson
 
 import (
@@ -72,8 +74,14 @@ func checkToken(decoder *json.Decoder, token json.Token, typ reflect.Type) error
 		return fmt.Errorf("strictjson: type %s has a custom unmarshaler, unsupported", typ)
 	}
 	if token == nil {
-		// JSON null decodes to the zero value for every target type
-		// used in the committed data files.
+		// JSON null decodes to the zero value, but it must not
+		// substitute for a fixed-size array: a null alias pair
+		// would otherwise become ["", ""] and bypass the exact
+		// length check in checkArray. Null stays valid for
+		// pointers (including pointers to arrays) and slices.
+		if typ.Kind() == reflect.Array {
+			return fmt.Errorf("strictjson: expected array for %s, got null", typ)
+		}
 		return nil
 	}
 	kind := typ.Kind()

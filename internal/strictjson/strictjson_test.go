@@ -13,22 +13,25 @@ type inner struct {
 }
 
 type outer struct {
-	Cases   []inner   `json:"cases"`
-	Ref     *inner    `json:"ref"`
-	Pair    [2]string `json:"pair"`
-	Count   int       `json:"count"`
+	Cases   []inner     `json:"cases"`
+	Ref     *inner      `json:"ref"`
+	Pair    [2]string   `json:"pair"`
+	Pairs   [][2]string `json:"pairs"`
+	PairPtr *[2]string  `json:"pairPtr"`
+	Count   int         `json:"count"`
 	Plain   string
 	Ignored string `json:"-"`
 }
 
 func TestDecodeAcceptsExactKeys(t *testing.T) {
 	var got outer
-	contents := []byte(`{"cases":[{"name":"x"}],"ref":null,"pair":["a","b"],"count":2,"Plain":"p"}` + "\n")
+	contents := []byte(`{"cases":[{"name":"x"}],"ref":null,"pair":["a","b"],"pairs":[["c","d"]],"pairPtr":null,"count":2,"Plain":"p"}` + "\n")
 	if err := strictjson.Decode(contents, &got); err != nil {
 		t.Fatalf("Decode: %v", err)
 	}
 	if len(got.Cases) != 1 || got.Cases[0].Name != "x" || got.Ref != nil ||
-		got.Pair != [2]string{"a", "b"} || got.Count != 2 || got.Plain != "p" {
+		got.Pair != [2]string{"a", "b"} || len(got.Pairs) != 1 || got.Pairs[0] != [2]string{"c", "d"} ||
+		got.PairPtr != nil || got.Count != 2 || got.Plain != "p" {
 		t.Errorf("Decode = %+v, want the exact-key document", got)
 	}
 	var pointed outer
@@ -66,6 +69,8 @@ func TestDecodeRejects(t *testing.T) {
 		"truncated nested":      `{"cases":[{"name":"x"}`,
 		"array too short":       `{"pair":["a"]}`,
 		"array too long":        `{"pair":["a","b","c"]}`,
+		"null array":            `{"pair":null}`,
+		"null array element":    `{"pairs":[null]}`,
 		"top-level null":        `null`,
 		"escaped duplicate":     `{"count":1,"\u0063ount":2}`,
 		"truncated after comma": `{"count":1,`,
