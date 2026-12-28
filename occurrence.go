@@ -24,9 +24,11 @@ import "time"
 // instant only when both fields are fixed, so a fixed-time schedule
 // runs once even when the reference time sits inside the repeated hour.
 // The earliest firing instant strictly after after wins; candidate
-// instants are compared as instants, not in wall order, because the
-// second fold of an early wall time precedes the first fold of a later
-// one, across wall dates too: at Goose Bay the next date's 00:00
+// instants are compared as instants, not in wall order, because wall
+// order interleaves the folds: examining 01:00 before 01:59 in wall
+// order encounters the second fold of 01:00 (06:00Z in New York)
+// before the earlier first fold of 01:59 (05:59Z). Across wall dates
+// too: at Goose Bay the next date's 00:00
 // first-fold (03:00Z) precedes the previous date's 23:01 second-fold
 // (03:01Z), so returning the first date with a candidate would skip
 // it. The search therefore keeps the earliest candidate seen and
@@ -161,10 +163,11 @@ func isLeapYear(year int) bool {
 // fixed-time schedules only the first (see foldMode). On a date with an
 // offset transition every combination is examined and the earliest candidate
 // strictly after after wins, because wall order is not instant order
-// across a fold: the second fold of 01:00 precedes the first fold of
-// 01:59, so returning the first candidate past after in wall order
-// would skip occurrences. On a single-segment date candidates ascend
-// with wall time, so the first candidate past after is the earliest,
+// across a fold: examining 01:00 before 01:59 in wall order encounters
+// the second fold of 01:00 (06:00Z) before the earlier first fold of
+// 01:59 (05:59Z), so returning the first candidate past after in wall
+// order would skip occurrences. On a single-segment date candidates
+// ascend with wall time, so the first candidate past after is the earliest,
 // and a date lying wholly at or before after (the previous date a
 // both-folds search examines) needs no scan at all.
 func (s *Schedule) nextOnDay(year int, month time.Month, day int, after time.Time) (time.Time, bool) {

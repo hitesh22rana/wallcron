@@ -240,7 +240,7 @@ it from the pinned module version and drift-check the copy.
 ## Testing and fixtures
 
 - `testdata/semantics.json`: hand-authored fixtures, never
-  regenerated. Includes the `Prev` midnight-fold fixture
+  regenerated. Includes the deferred `Prev` midnight-fold fixture
   (America/Goose_Bay, 1988-10-30), verified by an independent
   instant-scan oracle.
 - `testdata/corpus.json`: generated agreement corpus with metadata
