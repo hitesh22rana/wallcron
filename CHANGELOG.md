@@ -9,7 +9,7 @@ catalog versions are listed explicitly.
 
 ### Added
 
-- Initial v0.1 API: deterministic `Parse`, `ValidateAt`, `Next`,
+- API: deterministic `Parse`, `ValidateAt`, `Next`,
   `Matches`, `NextAfter`, `Expression`, `Timezone`, `Location`, `String`,
   `Canonical` (method and package level, `wc1:` versioned), `Equal`,
   `CanonicalTimezone`, and `TimezoneCatalogVersion`.
@@ -24,7 +24,7 @@ catalog versions are listed explicitly.
   `internal/tzgen`. The catalog is authoritative for identifiers;
   runtime rules come from the runtime timezone database.
 - Hand-authored semantics fixtures (`testdata/semantics.json`),
-  including the deferred v0.2 `Prev` midnight-fold fixture, and a
+  including the `Prev` midnight-fold fixture, and a
   generated agreement corpus (`testdata/corpus.json`) with metadata.
 - Standalone-binary timezone smoke consumers under `testdata/smoke/`,
   run in Windows CI with runtime zoneinfo hidden, proving

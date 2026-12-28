@@ -117,13 +117,13 @@ func runSemanticsCase(t *testing.T, tc *semanticsCase) {
 			t.Errorf("ValidateAt error = %v, want ErrNoOccurrence", err)
 		}
 	case "prev":
-		// Prev ships in v0.2. The fixture pins the contract now,
+		// The fixture pins the Prev contract,
 		// including the midnight-fold case where the previous
 		// occurrence sits on a later local date than the anchor; the
 		// expected value is verified against an independent
 		// instant-scan oracle so the fixture itself is proven.
-		if tc.Status != "deferred-v0.2" {
-			t.Fatalf("prev fixture status = %q, want deferred-v0.2 until Prev ships", tc.Status)
+		if tc.Status != "deferred" {
+			t.Fatalf("prev fixture status = %q, want deferred", tc.Status)
 		}
 		got := oraclePrev(t, tc.Expression, tc.Timezone, parseTime(tc.Before))
 		if want := parseTime(tc.Want); !got.Equal(want) {
