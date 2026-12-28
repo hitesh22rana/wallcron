@@ -40,8 +40,14 @@ var ErrInvalidTimezone     // name outside the catalog, host names
 var ErrTimezoneUnavailable // catalog name, runtime data cannot load it
 var ErrNoOccurrence        // none within the search horizon
 var ErrInvalidSchedule     // malformed serialized JSON/text structure
+var ErrInvalidOptions      // out-of-range fold/gap policy value
+
+type FoldPolicy int // FoldDefault, FoldFirst, FoldSecond, FoldBoth
+type GapPolicy int  // GapSkip, GapShiftForward, GapShiftBackward
+type Options struct { Fold FoldPolicy; Gap GapPolicy }
 
 func Parse(expression, timezone string) (*Schedule, error)
+func ParseWithOptions(expression, timezone string, options Options) (*Schedule, error)
 func (s *Schedule) ValidateAt(after time.Time) error
 func (s *Schedule) Next(after time.Time) time.Time
 func (s *Schedule) Prev(before time.Time) time.Time
@@ -50,12 +56,16 @@ func (s *Schedule) Between(start, end time.Time) iter.Seq[time.Time]
 func (s *Schedule) Matches(instant time.Time) bool
 func NextAfter(expression, timezone string, after time.Time) (time.Time, error)
 func PrevBefore(expression, timezone string, before time.Time) (time.Time, error)
+func NextAfterWithOptions(expression, timezone string, options Options, after time.Time) (time.Time, error)
+func PrevBeforeWithOptions(expression, timezone string, options Options, before time.Time) (time.Time, error)
+func (s *Schedule) Options() Options
 func (s *Schedule) Expression() string
 func (s *Schedule) Timezone() string
 func (s *Schedule) Location() *time.Location
 func (s *Schedule) String() string
 func (s *Schedule) Canonical() string
 func Canonical(expression, timezone string) (string, error)
+func CanonicalWithOptions(expression, timezone string, options Options) (string, error)
 func (s *Schedule) Equal(other *Schedule) bool
 func CanonicalTimezone(timezone string) (string, error)
 func Timezones() []string
@@ -87,8 +97,13 @@ reverse: the last occurrence strictly before its anchor, with
 an instant is an occurrence, aligned by local wall time: its local
 second and nanosecond must be zero, so historical offsets with seconds
 still match, and the reserved zero instant never matches. The fold rule
-is the same as `Next`: both instants of a repeated wall time for star
-minute or hour fields, only the first when both are fixed.
+is the same as `Next`: by default both instants of a repeated wall time
+for star minute or hour fields, only the first when both are fixed, or
+whatever fold policy the schedule was parsed with. A gap-shifted
+occurrence matches at its shifted instant, whose local wall time need
+not itself satisfy the fields and whose local second need not be zero
+when the gap length is not a whole number of minutes (historical
+transitions); the scheduled wall time is what must align.
 
 `NextN(after, n)` returns the first `n` occurrences strictly after
 `after`, ascending in UTC, and `Between(start, end)` returns a lazy
@@ -113,16 +128,24 @@ ranged over again, each range starting fresh. A nil or zero
 receiver panics at call time for both, like every method except
 the unmarshal methods.
 
-A `Schedule` marshals as its expression and timezone, never as the
-canonical form: JSON `{"expression":"30 9 * * MON-FRI","timezone":"Asia/Kolkata"}`
-or text `30 9 * * MON-FRI @ Asia/Kolkata` (the `String` form). The
+A `Schedule` marshals as its expression, timezone and any non-default
+fold or gap policies, never as the canonical form: JSON
+`{"expression":"30 9 * * MON-FRI","timezone":"Asia/Kolkata"}` or text
+`30 9 * * MON-FRI @ Asia/Kolkata` (the `String` form) for a default
+schedule, plus `"fold"`/`"gap"` JSON fields or ` fold=...`/` gap=...`
+text suffixes when the policies are not the defaults, for example
+`30 2 * * * @ America/New_York fold=second gap=shift-forward`. Policy
+names are `default`, `first`, `second`, `both` and `skip`,
+`shift-forward`, `shift-backward`. The
 marshal methods have value receivers, so a schedule stored by value
 in a struct or map marshals the same as a pointer, a nil `*Schedule`
 is JSON `null`, and a zero `Schedule` panics. Loading is strict
-about structure (exactly the two JSON fields, each once, spelled
-exactly, string values, nothing trailing; the exact ` @ ` text
-separator) and reports structural problems as `ErrInvalidSchedule`,
-then goes through `Parse`: expression spelling and descriptors are
+about structure (the expression and timezone JSON fields plus optional
+fold and gap fields, each once, spelled exactly, string values,
+nothing trailing; the exact ` @ ` text separator and optional policy
+suffixes, each at most once) and reports structural problems,
+including unknown policy names, as `ErrInvalidSchedule`, then goes
+through `ParseWithOptions`: expression spelling and descriptors are
 preserved, timezone aliases and letter case canonicalize, impossible
 schedules round-trip, and a timezone the runtime cannot load fails
 with `ErrTimezoneUnavailable`. A failed load leaves the receiver
@@ -133,10 +156,11 @@ pointer destination before a failed load, leaving it non-nil and
 pointing at a zero `Schedule`.
 Field whitespace normalizes through `Parse`, so padded values
 load, but an empty or whitespace-only field is structural and
-never falls back to UTC. The form carries no version marker: it is
-an expression plus a timezone, and adding a field later is a
-breaking change for older readers, which reject unknown fields
-rather than guessing. In JSON, `null` into a `Schedule` value field
+never falls back to UTC. The form carries no version marker: a
+default schedule is an expression plus a timezone, and a policy field
+or suffix is a breaking change for older readers, which reject
+unknown fields rather than guessing, so a policy schedule never
+silently loads as a default one. In JSON, `null` into a `Schedule` value field
 is an `ErrInvalidSchedule` error and a missing field leaves the
 field as it was (the zero value in a fresh struct), while `null`
 into a `*Schedule` field sets it nil, so use a pointer field for an
@@ -144,8 +168,8 @@ optional schedule. Do not embed `Schedule` anonymously in a struct
 meant to marshal other fields: the promoted marshal methods take
 over the whole object, an anonymous nil `*Schedule` panics instead
 of marshaling as `null`, and unmarshaling rejects sibling fields as
-unknown. Storing `Expression()`
-and `Timezone()` and re-`Parse` on load remains equivalent. The canonical form is an identity key, not
+unknown. Storing `Expression()`, `Timezone()` and `Options()` and
+re-`ParseWithOptions` on load remains equivalent. The canonical form is an identity key, not
 a storage format, and canonical strings are not parseable.
 Package-level `Canonical` computes identity from the expression and
 the catalog only, without loading runtime
@@ -188,9 +212,10 @@ A field carries the star bit iff its first character is `*`. So `*/2`,
 do not, regardless of the values selected. List reordering preserves
 equivalence only when it preserves each field's star bit: `*/5,0 1 * * *`
 and `0,*/5 1 * * *` select the same minutes but are different
-schedules (the first fires at both instants of a repeated wall time,
-the second only at the first). Tools that sort cron lists can change
-semantics.
+schedules under the default fold policy (the first fires at both
+instants of a repeated wall time, the second only at the first; an
+explicit fold policy overrides that difference). Tools that sort cron
+lists can change semantics.
 
 Day matching follows Vixie cron. If either day field carries the star
 bit, both must match, and a stepped set still restricts: `0 0 */2 * MON`
@@ -199,13 +224,26 @@ either matching suffice: `0 0 1-31/2 * MON` is odd dates or Mondays.
 
 ### Gaps and folds
 
-Wall times in a daylight-saving gap do not occur: no shifting to the
-transition instant, no catch-up firing. (Whether a missed run is
-delivered late is a runner policy, not an occurrence property.)
+By default, wall times in a daylight-saving gap do not occur: no
+shifting to the transition instant, no catch-up firing. (Whether a
+missed run is delivered late is a runner policy, not an occurrence
+property.) `ParseWithOptions` selects a different gap policy instead:
+`GapShiftForward` moves a nonexistent wall time forward by the length
+of the gap (02:30 in a one-hour gap occurs at 03:30 local time after
+the transition, preserving how far into the gap it fell; a wall time
+on a fully skipped day occurs at the same local time the next day),
+and `GapShiftBackward` moves it backward by the length of the gap
+(02:30 occurs at 01:30 local time before the transition). A shifted
+occurrence that lands on another scheduled wall time is one
+occurrence, not two. The zero `Options` is `GapSkip` plus the default
+fold rule, exactly `Parse`.
 
-For an ambiguous wall time during fall-back: if the minute or hour
-field carries the star bit, both instants occur; if both are fixed,
-only the first. This is the rule itself, not a cadence guarantee:
+For an ambiguous wall time during fall-back, the default fold policy
+is the star-bit rule: if the minute or hour field carries the star
+bit, both instants occur; if both are fixed, only the first.
+`FoldFirst`, `FoldSecond` and `FoldBoth` override it for every wall
+time (a wall time that occurs once is unaffected by `FoldSecond`).
+This is the rule itself, not a cadence guarantee:
 wildcard schedules do not promise constant elapsed intervals across
 arbitrary transitions. On 2026-11-01 in America/New_York (fall back
 02:00 EDT to 01:00 EST, so 01:30 occurs at 05:30Z and 06:30Z):
@@ -218,6 +256,8 @@ arbitrary transitions. On 2026-11-01 in America/New_York (fall back
 | `0-59 1 * * *` | first pass of hour 1 only (fixed fields) |
 | `*/1 1 * * *` | every minute through both passes of hour 1 |
 | `0 0-23 * * *` | 05:00Z, then 07:00Z (fixed hour: 01:00 once) |
+| `30 1 * * *` with `FoldSecond` | 06:30Z only |
+| `30 1 * * *` with `FoldBoth` | 05:30Z and 06:30Z |
 
 The search walks wall dates, so midnight transitions, sub-hour shifts
 (Lord Howe, Chatham), multi-hour shifts (Troll), full-day skips
@@ -233,13 +273,15 @@ anchor; results are in UTC; compare with `time.Time.Equal`. `NextN`
 inherits the forward bound at every step, and `Between` is
 `(start, end]`, so an occurrence exactly at `end` is included and one
 exactly at `start` is not. The forward search examines wall dates
-from the anchor's local date (one earlier for both-folds schedules,
-whose second-fold occurrence can belong to
-the previous wall date) through the same local calendar date 146097
-days (400 Gregorian years) later, inclusive; the reverse search mirrors
-it (one later date first, whose first-fold occurrence can belong to
-the next wall date), through the same date 146097 days earlier,
-inclusive.
+from the anchor's local date (one earlier for both-folds schedules and
+for every schedule with non-default policies, whose later-fold or
+gap-shifted occurrences can belong to the previous wall date) through
+the same local calendar date 146097 days (400 Gregorian years) later,
+inclusive; the reverse search mirrors it (one later date first, whose
+first-fold or gap-shifted-backward occurrence can belong to the next
+wall date), through the same date 146097 days earlier, inclusive. The
+horizon bounds the scheduled wall date; a shifted occurrence instant
+can land outside that date range by the length of the gap.
 `ErrNoOccurrence` means "none found within the horizon under the
 timezone rules available at runtime", not permanent impossibility for
 timezone-dependent schedules: February 30 is calendar-impossible, while
@@ -260,16 +302,24 @@ the converse is false.
 
 - The timezone compares by canonical catalog name, not offset rules:
   Europe/Paris and Europe/Berlin compare distinct.
-- The fold mode is recorded outside UTC whether or not the zone ever
-  folds a selected wall time. One pinned exception: in UTC, which
-  never folds, `0 * * * *` and `0 0-23 * * *` compare equal; in
+- The fold mode and gap policy are recorded outside UTC whether or
+  not the zone ever folds or gaps a selected wall time. One pinned
+  exception: in UTC, which neither folds nor gaps, `0 * * * *` and
+  `0 0-23 * * *` compare equal and every policy normalizes away; in
   Asia/Kolkata and America/New_York they compare distinct.
+- A policy that fires identically to the default (an explicit
+  `FoldFirst` on fixed fields, `FoldBoth` on star fields) shares the
+  default identity. `Options()` still reports the policy as supplied.
 - Calendar-impossible schedules collapse: a day predicate matching no
   date reduces to a single empty form per canonical timezone,
-  regardless of minute, hour and fold mode, so February 30 and
-  April 31 compare equal in the same timezone.
+  regardless of minute, hour, fold mode and gap policy, so February 30
+  and April 31 compare equal in the same timezone.
 - An all-gap schedule keeps its satisfiable predicate and compares
-  distinct from a calendar-impossible one.
+  distinct from a calendar-impossible one, and a gap-shifted schedule
+  compares distinct from the same expression with `GapSkip`.
+- Default schedules keep the exact `wc1` strings they had before fold
+  and gap policies existed: the gap token appears only for a shift
+  policy, and the fold token records the effective behavior.
 
 Stability: the `wc1` encoding and normalization are stable; a future
 normalization change is `wc2`, never a silent `wc1` change. Catalog
@@ -338,7 +388,8 @@ needs for parity.
 - An independent brute-force oracle sweeps transition weekends across
   sub-hour, multi-hour, midnight and full-day shift zones.
 - Fuzz properties: parse never panics, round-trip identity through
-  `Expression`/`Timezone` and through JSON and text serialization,
+  `Expression`/`Timezone`/`Options` and through JSON and text
+  serialization (including policy fields and suffixes),
   `Next` strictly after, `Prev` strictly before and matching,
   `NextN` and `Between` agreeing with `Next` and `Matches`,
   reflexive and symmetric equivalence agreeing with canonical-string

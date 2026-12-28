@@ -19,13 +19,20 @@ with code, fixtures and corpus:
   are three-letter abbreviations in any case.
 - Day rule: either day field starred means AND (stepped sets still
   restrict); both restricted means OR.
-- Gap wall times do not occur. Fold: star minute or hour means both
-  instants; both fixed means first instant only. UTC is the one
-  fold-mode equality exception (`0 * * * *` equals `0 0-23 * * *` in
-  UTC, distinct in Asia/Kolkata and America/New_York).
+- Default gap/fold policy: gap wall times do not occur; star minute
+  or hour means both fold instants, both fixed means first only.
+  `ParseWithOptions` overrides per schedule: `FoldFirst`, `FoldSecond`
+  or `FoldBoth`, and `GapShiftForward`/`GapShiftBackward` move a gap
+  wall time by the length of the gap. Policies join canonical identity
+  outside UTC (effective fold behavior, gap token only for shift, so
+  default `wc1` strings are unchanged) and serialization (JSON
+  fold/gap fields, text suffixes, only when non-default). UTC is the
+  one policy equality exception (`0 * * * *` equals `0 0-23 * * *` in
+  UTC, distinct in Asia/Kolkata and America/New_York; every policy
+  normalizes away in UTC).
 - Calendar-impossible predicates collapse to one empty form per
-  canonical timezone regardless of minute, hour and fold. All-gap
-  satisfiable predicates are retained and stay distinct.
+  canonical timezone regardless of minute, hour, fold and gap policy.
+  All-gap satisfiable predicates are retained and stay distinct.
 - Horizon is 146097 days (400 Gregorian years) of wall dates.
   `ErrNoOccurrence` means none found within the horizon under runtime
   rules, not permanent impossibility.
@@ -46,8 +53,12 @@ with code, fixtures and corpus:
   later wall date first (fixed schedules too: first-fold occurrences
   can belong to it).
 - `Matches` aligns by local wall time, not UTC: local second and
-  nanosecond must be zero, repeated wall times match both instants
-  only for star minute/hour, and the zero instant never matches.
+  nanosecond must be zero, repeated wall times match the instants the
+  fold policy selects, a gap-shifted occurrence matches at its shifted
+  instant (candidate wall times derived from the instant and the
+  neighboring segment offsets; its local second need not be zero
+  when the gap length is not a whole number of minutes), and the zero
+  instant never matches.
 - `NextN` and `Between` are repeated `Next`: the horizon applies per
   step, not to the whole result. `Between` is a lazy `iter.Seq` over
   `(start, end]`, empty when `end <= start`, re-rangeable, and
@@ -61,13 +72,15 @@ with code, fixtures and corpus:
   `UnmarshalJSON` and `UnmarshalText`, which populate a zero
   receiver (a nil receiver is `ErrInvalidSchedule`). On a valid
   receiver, `Equal(nil)` returns false. Storage is expression plus
-  timezone: JSON `{"expression":...,"timezone":...}` or text
-  `<expression> @ <timezone>`, strict structure, loading through
-  `Parse` so spelling is preserved and aliases canonicalize. The
-  serialized form has no version marker by decision: adding a field
-  is a breaking change for older readers, which reject unknown
-  fields. Canonical strings are identity keys, not a storage
-  format, and are not parseable.
+  timezone plus non-default policies: JSON
+  `{"expression":...,"timezone":...}` with optional fold/gap fields, or
+  text `<expression> @ <timezone>` with optional policy suffixes,
+  strict structure, loading through `ParseWithOptions` so spelling is
+  preserved and aliases canonicalize. The serialized form has no
+  version marker by decision: a policy field is a breaking change for
+  older readers, which reject unknown fields rather than loading a
+  policy schedule as a default one. Canonical strings are identity
+  keys, not a storage format, and are not parseable.
 
 ## Fixtures and generated data
 
