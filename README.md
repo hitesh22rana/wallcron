@@ -247,17 +247,6 @@ it from the pinned module version and drift-check the copy.
   strictly after, reflexive and symmetric equivalence agreeing with
   canonical-string equality.
 
-## Roadmap
-
-- v0.2: `Matches` (local wall-time alignment), then `Prev` with an
-  independent reverse-search oracle. Reverse search must account for
-  later local dates whose first-fold instants precede the anchor (see
-  the Goose Bay fixture).
-- v0.3: iteration (`NextN`, `Between` as `iter.Seq`), `Timezones()`.
-- Deferred until a real consumer exists: field introspection,
-  serialization, fold/gap policy options, a seconds field. Dropped:
-  runner, `@every`, Quartz extensions, natural-language descriptions.
-
 ## License
 
 MIT. See [LICENSE](LICENSE).
