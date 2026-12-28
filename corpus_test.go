@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/hitesh22rana/wallcron"
+	"github.com/hitesh22rana/wallcron/internal/strictjson"
 )
 
 type corpusFile struct {
@@ -93,10 +94,11 @@ func TestCorpus(t *testing.T) {
 }
 
 // decodeCorpusFile decodes the corpus strictly, like the semantics
-// fixture: unknown fields and trailing data are errors.
+// fixture: unknown, duplicate and case-variant fields and trailing
+// data are errors.
 func decodeCorpusFile(contents []byte) (corpusFile, error) {
 	var file corpusFile
-	err := decodeStrictJSON(contents, &file)
+	err := strictjson.Decode(contents, &file)
 	return file, err
 }
 
@@ -108,6 +110,15 @@ func TestCorpusUnknownFieldRejected(t *testing.T) {
 	for _, suffix := range []string{"]", "}"} {
 		if _, err := decodeCorpusFile([]byte(`{"cases":[]}` + suffix)); err == nil {
 			t.Errorf("decodeCorpusFile with trailing %q succeeded, want error", suffix)
+		}
+	}
+	for name, contents := range map[string]string{
+		"duplicate field":    `{"cases":[],"cases":[]}`,
+		"case-variant field": `{"Cases":[]}`,
+		"trailing value":     `{"cases":[]} {"cases":[]}`,
+	} {
+		if _, err := decodeCorpusFile([]byte(contents)); err == nil {
+			t.Errorf("decodeCorpusFile with %s succeeded, want error", name)
 		}
 	}
 }

@@ -1,16 +1,15 @@
 package wallcron_test
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
-	"io"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/hitesh22rana/wallcron"
+	"github.com/hitesh22rana/wallcron/internal/strictjson"
 )
 
 type semanticsFile struct {
@@ -71,46 +70,48 @@ func TestSemanticsFixtures(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse semantics fixtures: %v", err)
 	}
-	if file.SchemaVersion != 1 || file.CanonicalVersion != "wc1" {
-		t.Fatalf("fixture metadata schema=%d canonical=%q, want 1/wc1", file.SchemaVersion, file.CanonicalVersion)
+	if err := validateSemanticsFile(&file); err != nil {
+		t.Fatal(err)
 	}
-	if file.CatalogVersion != wallcron.TimezoneCatalogVersion() {
-		t.Fatalf("fixture catalog %q, library catalog %q; review fixtures on catalog update",
-			file.CatalogVersion, wallcron.TimezoneCatalogVersion())
-	}
-	seen := make(map[string]bool)
 	for _, tc := range file.Cases {
-		if seen[tc.Name] {
-			t.Errorf("duplicate fixture name %q", tc.Name)
-		}
-		seen[tc.Name] = true
 		t.Run(tc.Name, func(t *testing.T) { runSemanticsCase(t, &tc) })
 	}
 }
 
-// decodeSemanticsFile decodes the fixture file strictly: unknown
-// fields are an error, so a future field (for example a revived
-// "status") cannot be silently ignored by an older test harness.
-func decodeSemanticsFile(contents []byte) (semanticsFile, error) {
-	var file semanticsFile
-	err := decodeStrictJSON(contents, &file)
-	return file, err
-}
-
-// decodeStrictJSON decodes exactly one JSON value: unknown fields
-// and any trailing data are errors. The trailing check requires
-// io.EOF from a second decode, since Decoder.More reports false
-// for a stray closing delimiter.
-func decodeStrictJSON[T any](contents []byte, file *T) error {
-	decoder := json.NewDecoder(bytes.NewReader(contents))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(file); err != nil {
-		return err
+// validateSemanticsFile checks fixture metadata and that the
+// hand-authored cases exist: an empty or omitted cases collection
+// must fail loudly instead of silently running no fixtures.
+func validateSemanticsFile(file *semanticsFile) error {
+	if file.SchemaVersion != 1 || file.CanonicalVersion != "wc1" {
+		return fmt.Errorf("fixture metadata schema=%d canonical=%q, want 1/wc1",
+			file.SchemaVersion, file.CanonicalVersion)
 	}
-	if err := decoder.Decode(new(any)); !errors.Is(err, io.EOF) {
-		return errors.New("trailing data after JSON")
+	if file.CatalogVersion != wallcron.TimezoneCatalogVersion() {
+		return fmt.Errorf("fixture catalog %q, library catalog %q; review fixtures on catalog update",
+			file.CatalogVersion, wallcron.TimezoneCatalogVersion())
+	}
+	if len(file.Cases) == 0 {
+		return errors.New("semantics fixture has no cases")
+	}
+	seen := make(map[string]bool, len(file.Cases))
+	for i := range file.Cases {
+		tc := &file.Cases[i]
+		if seen[tc.Name] {
+			return fmt.Errorf("duplicate fixture name %q", tc.Name)
+		}
+		seen[tc.Name] = true
 	}
 	return nil
+}
+
+// decodeSemanticsFile decodes the fixture file strictly: unknown,
+// duplicate and case-variant fields and trailing data are errors, so
+// a future field (for example a revived "status") cannot be silently
+// ignored by an older test harness.
+func decodeSemanticsFile(contents []byte) (semanticsFile, error) {
+	var file semanticsFile
+	err := strictjson.Decode(contents, &file)
+	return file, err
 }
 
 // TestSemanticsFixtureUnknownFieldRejected pins the strict decoding.
@@ -124,6 +125,61 @@ func TestSemanticsFixtureUnknownFieldRejected(t *testing.T) {
 	for _, suffix := range []string{"]", "}"} {
 		if _, err := decodeSemanticsFile([]byte(`{"cases":[]}` + suffix)); err == nil {
 			t.Errorf("decodeSemanticsFile with trailing %q succeeded, want error", suffix)
+		}
+	}
+	for name, contents := range map[string]string{
+		"duplicate field":     `{"cases":[],"cases":[]}`,
+		"case-variant field":  `{"Cases":[]}`,
+		"duplicate nested":    `{"cases":[{"name":"x","name":"y"}]}`,
+		"case-variant nested": `{"cases":[{"Name":"x"}]}`,
+	} {
+		if _, err := decodeSemanticsFile([]byte(contents)); err == nil {
+			t.Errorf("decodeSemanticsFile with %s succeeded, want error", name)
+		}
+	}
+}
+
+// TestValidateSemanticsFileRejectsEmptyCases pins the empty-fixture
+// guard: empty, omitted and null cases collections are errors, as
+// are duplicate names and stale metadata.
+func TestValidateSemanticsFileRejectsEmptyCases(t *testing.T) {
+	valid := semanticsFile{
+		SchemaVersion:    1,
+		CanonicalVersion: "wc1",
+		CatalogVersion:   wallcron.TimezoneCatalogVersion(),
+		Cases:            []semanticsCase{{Name: "x"}},
+	}
+	if err := validateSemanticsFile(&valid); err != nil {
+		t.Fatalf("validateSemanticsFile(valid): %v", err)
+	}
+	for name, mutate := range map[string]func(*semanticsFile){
+		"empty cases":    func(f *semanticsFile) { f.Cases = []semanticsCase{} },
+		"omitted cases":  func(f *semanticsFile) { f.Cases = nil },
+		"duplicate name": func(f *semanticsFile) { f.Cases = append(f.Cases, semanticsCase{Name: "x"}) },
+		"bad schema":     func(f *semanticsFile) { f.SchemaVersion = 2 },
+		"bad canonical":  func(f *semanticsFile) { f.CanonicalVersion = "wc2" },
+		"bad catalog":    func(f *semanticsFile) { f.CatalogVersion = "1900a" },
+	} {
+		file := valid
+		file.Cases = append([]semanticsCase(nil), valid.Cases...)
+		mutate(&file)
+		if err := validateSemanticsFile(&file); err == nil {
+			t.Errorf("validateSemanticsFile with %s succeeded, want error", name)
+		}
+	}
+	// The decoded forms of empty, omitted and null cases all reach
+	// the guard as a zero-length collection.
+	for _, contents := range []string{
+		`{"schemaVersion":1,"canonicalVersion":"wc1","catalogVersion":"` + wallcron.TimezoneCatalogVersion() + `","cases":[]}`,
+		`{"schemaVersion":1,"canonicalVersion":"wc1","catalogVersion":"` + wallcron.TimezoneCatalogVersion() + `"}`,
+		`{"schemaVersion":1,"canonicalVersion":"wc1","catalogVersion":"` + wallcron.TimezoneCatalogVersion() + `","cases":null}`,
+	} {
+		file, err := decodeSemanticsFile([]byte(contents))
+		if err != nil {
+			t.Fatalf("decodeSemanticsFile(%s): %v", contents, err)
+		}
+		if err := validateSemanticsFile(&file); err == nil {
+			t.Errorf("validateSemanticsFile(%s) succeeded, want empty-cases error", contents)
 		}
 	}
 }
