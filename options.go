@@ -105,11 +105,15 @@ type Options struct {
 	// ParseWithOptions without Seconds does not either, so a
 	// six-field expression is only ever accepted where the caller
 	// asked for it. A descriptor with Seconds fires at second zero.
-	// The seconds value set joins the canonical identity (a second
-	// set of exactly {0} shares the five-field identity, since the
-	// occurrences agree) and Seconds round-trips through
-	// serialization, so a seconds schedule never silently loads as a
-	// five-field one.
+	// The seconds value set joins the canonical identity when it is
+	// not exactly {0}. A {0} set carries no seconds token, but a star
+	// second field whose set is {0} (for example "*/60") can still
+	// separate the identity through the effective fold behavior,
+	// exactly like a star minute or hour field: under FoldDefault
+	// outside UTC, with fixed minute and hour fields, it fires at
+	// both fold instants where the five-field schedule fires only at
+	// the first. Seconds round-trips through serialization, so a
+	// seconds schedule never silently loads as a five-field one.
 	Seconds bool
 }
 
