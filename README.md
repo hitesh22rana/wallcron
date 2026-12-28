@@ -586,8 +586,9 @@ makes an existing type satisfy such an interface.
   and rejected everywhere else. Accepting such a form by default, or
   in any context that promises to reject it, is a major version, as
   is a new timezone name that is not a catalog addition under the
-  catalog rules below. An extension never changes the canonical form
-  or sentinel classification of input that stays rejected, and never
+  catalog rules below. An extension by itself never changes the
+  canonical form or sentinel classification of input that stays
+  rejected in a context without its opt-in, and never
   changes the identity of a schedule that does not use it. Within v1
   the documented meaning of an accepted schedule changes only
   through the bug-fix and security exceptions below, apart from
@@ -610,11 +611,16 @@ makes an existing type satisfy such an interface.
   so no form silently drops it. A schedule using only grammar, timezone names and
   policy values an earlier v1 release accepted keeps marshaling in a
   form that release accepts; a schedule using a new field, a new
-  policy value, extended grammar or a new timezone name needs
-  readers upgraded before writers start emitting it, and older
-  readers reject it loudly rather than guessing. Exact marshal
-  bytes (field order, omitted defaults) are not API; loadability and
-  meaning are.
+  policy value, extended grammar or a timezone whose canonical name
+  is new to that release needs readers upgraded before writers start
+  emitting it, and older readers reject it loudly rather than
+  guessing. A new alias for a canonical name an earlier release
+  already accepted is different: parsing the original alias spelling
+  needs the upgraded catalog, but marshaling emits the existing
+  canonical name, so the marshaled form loads in the older reader
+  with the same identity and meaning, where the runtime can load the
+  zone. Exact marshal bytes (field order, omitted defaults) are not
+  API; loadability and meaning are.
 - Identity is stable: `Canonical` keeps returning the exact same
   `wc1` string for every schedule an earlier v1 release accepted,
   throughout v1, subject only to the bug-fix and security exceptions
@@ -642,11 +648,22 @@ makes an existing type satisfy such an interface.
   the copy-and-drift-check workflow above survives upgrades; array
   order and the `profile` format are not promised beyond that
   meaning.
-- Errors keep their identity: a failure that wraps a sentinel today
-  keeps wrapping that sentinel, subject only to the bug-fix and
-  security exceptions below, and every error wraps exactly one. Match errors
-  with `errors.Is`; the message text may be improved in any release
-  and is not API, and neither is panic message text.
+- Errors keep their identity: a failure whose underlying
+  classification is unchanged keeps wrapping the same sentinel,
+  subject only to the bug-fix and security exceptions below, and
+  every error wraps exactly one. Reclassifying an existing failure
+  mode to a different sentinel is a major version outside those
+  exceptions. The one scoped exception is a newly recognized
+  identifier or value: a timezone name a minor catalog update adds
+  stops being `ErrInvalidTimezone` and is instead accepted where
+  the runtime can load it or `ErrTimezoneUnavailable` where it
+  cannot, and a policy value or serialized policy name a minor
+  release adds likewise stops failing as unrecognized and is
+  accepted or fails for its own underlying reason. That is the
+  input becoming recognized, not an existing failure mode being
+  reclassified. Match errors with `errors.Is`; the message text
+  may be improved in any release and is not API, and neither is
+  panic message text.
 - The Go 1.23 floor holds for the whole v1 line and is not raised
   at all within v1, not even to a patch release: the `go` directive
   stays `go 1.23` (never `go 1.23.1` or higher) and no `toolchain`

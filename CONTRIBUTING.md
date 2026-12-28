@@ -101,7 +101,12 @@ every change before implementing it:
   forms and `String`; timezone catalog updates that only add names
   and aliases, including a correction that only adds a missing name
   or alias and an omission of an un-addable new IANA name recorded
-  in the deviation suffix and the changelog; and new fields in
+  in the deviation suffix and the changelog (a new alias for an
+  existing canonical name needs the upgraded catalog only to parse
+  the alias spelling; marshaling emits the existing canonical name,
+  so older readers load the marshaled form, while a schedule whose
+  canonical name is new to an older reader is rejected by it); and
+  new fields in
   `data/timezones.json`, which consumer decoders must ignore when
   unknown. A minor release may add a method that makes an existing
   type satisfy some other optional interface, outside the encoding,
@@ -131,9 +136,15 @@ every change before implementing it:
   outside those exceptions; changing `DefaultTimezone` or a `Max*`
   limit value; removing a timezone name or changing which canonical
   name it resolves to, including as a catalog-data correction;
-  changing which sentinel an existing failure wraps outside those
-  exceptions; adding any `require` or `tool` directive to `go.mod`
-  (runtime, test or tool dependency for consumers); raising the Go
+  reclassifying an existing failure mode to a different sentinel
+  outside those exceptions (a newly recognized timezone name,
+  policy value or serialized policy name stops failing as
+  unrecognized and is accepted or fails for its own underlying
+  reason, for example `ErrTimezoneUnavailable` where the runtime
+  cannot load a newly added zone; that recognition change is minor,
+  not a reclassification); adding any `require` or `tool` directive
+  to `go.mod` (runtime, test or tool dependency for consumers);
+  raising the Go
   floor in any form, including a patch-level `go` directive such as
   `go 1.23.1` or a `toolchain` directive above 1.23.0; or removing,
   moving or changing the meaning of existing fields in

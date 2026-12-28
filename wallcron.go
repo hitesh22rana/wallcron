@@ -99,7 +99,12 @@
 // cannot be added within v1 is omitted with the omission recorded in
 // the catalog deviation suffix and the changelog, or held for a
 // major version. Stored schedules keep their identifier and identity
-// across catalog updates only while the runtime can load the zone.
+// across catalog updates only while the runtime can load the zone. A
+// new alias for an existing canonical name needs the upgraded
+// catalog only to parse the alias spelling; marshaling emits the
+// existing canonical name, so older readers load the marshaled form,
+// while a schedule whose canonical name is new to an older reader
+// is rejected by it.
 //
 // Minor releases may add exported API other than: exported fields on
 // Schedule, new mutable exported variables other than sentinel
@@ -142,10 +147,17 @@
 // default is a major version. New data/timezones.json fields may be
 // added in a minor release and consumer decoders must ignore unknown
 // fields; manifest array order and profile format are not promised
-// beyond field meaning. Errors keep wrapping the same sentinel,
-// exactly one per error; match them with errors.Is, since message
-// text is not API. The Go 1.23 floor is not raised at all within v1,
-// including a patch-level go directive or a toolchain directive
+// beyond field meaning. A failure whose underlying classification
+// is unchanged keeps wrapping the same sentinel, exactly one per
+// error, and reclassifying an existing failure mode is a major
+// version outside the exceptions below; a newly recognized timezone
+// name, policy value or serialized policy name instead stops
+// failing as unrecognized and is accepted or fails for its own
+// underlying reason, such as ErrTimezoneUnavailable for a newly
+// added zone the runtime cannot load. Match errors with errors.Is,
+// since message text is not API. The Go 1.23 floor is not raised at
+// all within v1, including a patch-level go directive or a
+// toolchain directive
 // above 1.23.0, and go.mod stays dependency-free with no require or
 // tool directives; Makefile-pinned tools and the archive script's
 // golang.org/x/mod use live outside go.mod and may change in any

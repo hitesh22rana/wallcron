@@ -215,8 +215,13 @@ timezone name removal or canonical-resolution change (catalog
 updates only add names and aliases, in minor releases, through a
 recorded generator override when IANA would remove or
 re-canonicalize, and the only-add rule takes precedence over
-catalog-data corrections), no sentinel identity change, no `require`
-or `tool` directive in `go.mod`, no removing, moving or
+catalog-data corrections), no reclassification of an existing
+failure mode to a different sentinel (a newly recognized timezone
+name, policy value or serialized policy name stops failing as
+unrecognized and is accepted or fails for its own underlying
+reason, such as `ErrTimezoneUnavailable` for a newly added zone the
+runtime cannot load; that recognition change is minor), no
+`require` or `tool` directive in `go.mod`, no removing, moving or
 reinterpreting existing `data/timezones.json` fields or moving the
 file, and no raising the Go 1.23 floor in any form, including a
 patch-level `go` directive such as `go 1.23.1` or a `toolchain`
@@ -242,7 +247,11 @@ behaviour with a new optional serialized field and matching text
 suffix omitted at the default, distinguished in canonical identity
 and round-tripping through both serialized forms and `String`,
 catalog additions including add-only corrections and recorded
-omissions of un-addable new IANA names, and new
+omissions of un-addable new IANA names (a new alias for an existing
+canonical name needs the upgraded catalog only to parse the alias
+spelling; marshaling emits the existing canonical name, so older
+readers load the marshaled form, while a schedule whose canonical
+name is new to an older reader is rejected by it), and new
 `data/timezones.json` fields that consumer decoders must ignore
 when unknown. Struct evolution is source-compatible only, for keyed
 literals: `reflect.DeepEqual`, reflection, `fmt` output and direct
