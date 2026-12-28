@@ -78,14 +78,14 @@ func TestGapCandidateSyntheticSegments(t *testing.T) {
 // Out-of-range policies are rejected at construction; the internal
 // fallbacks treat them as the defaults rather than panicking.
 func TestInvalidPolicyInternalFallbacks(t *testing.T) {
-	_, fields, err := parseExpression("30 1 * * *")
+	_, fields, err := parseExpression("30 1 * * *", false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := (Options{Fold: FoldPolicy(9)}).selection(fields); got != foldFirstOnly {
 		t.Errorf("invalid fold selection = %v, want foldFirstOnly", got)
 	}
-	_, starFields, err := parseExpression("*/30 1 * * *")
+	_, starFields, err := parseExpression("*/30 1 * * *", false)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -158,3 +158,28 @@ func ExampleParseWithOptions() {
 	// 2026-03-08T07:30:00Z
 	// 30 2 * * * @ America/New_York gap=shift-forward
 }
+
+func ExampleSchedule_Fields() {
+	schedule, err := wallcron.Parse("30 9 * * MON-FRI", "Asia/Kolkata")
+	if err != nil {
+		panic(err)
+	}
+	fields := schedule.Fields()
+	fmt.Println(fields.Minutes, fields.Hours, fields.DaysOfWeek, fields.Seconds)
+	// Output:
+	// [30] [9] [1 2 3 4 5] []
+}
+
+func ExampleParseWithOptions_seconds() {
+	// A leading seconds field is opt-in: Parse stays five-field.
+	schedule, err := wallcron.ParseWithOptions("15 30 9 * * *", "UTC",
+		wallcron.Options{Seconds: true})
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(schedule.Next(time.Date(2026, 12, 28, 0, 0, 0, 0, time.UTC)).Format(time.RFC3339))
+	fmt.Println(schedule.String())
+	// Output:
+	// 2026-12-28T09:30:15Z
+	// 15 30 9 * * * @ UTC seconds=true
+}
