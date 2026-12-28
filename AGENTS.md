@@ -207,7 +207,8 @@ or `Unmarshal*`, `GobEncode`, `GobDecode`, `AppendText`,
 `Scan` for `database/sql/driver.Valuer` and `sql.Scanner`, `IsZero`
 for `omitzero`), no documented semantics change (including
 concurrency, immutability, snapshot and copy semantics, `String`
-round-tripping and `Timezones` order), no accepting a documented
+round-tripping and its exact invalid-schedule diagnostic, and
+`Timezones` order), no accepting a documented
 rejection by default or in a context that promises to reject it, no
 loosening serialized-form strictness, no rejecting input the
 contract accepts, no serialized field removal or reinterpretation,
@@ -269,7 +270,9 @@ only; Makefile-pinned tools and the archive script's
 `golang.org/x/mod` use are outside it and may change in any release.
 Darwin and wasm are best-effort only as to CI coverage and runtime
 timezone loading, neither of which is guaranteed there. Error and
-panic message text is not API; sentinel identity is. The only
+panic message text is not API; sentinel identity is, and the exact
+invalid-schedule `String` diagnostic (`wallcron: invalid schedule`)
+is promised within v1, not as an error message. The only
 exceptions are bug fixes restoring documented behaviour and security
 fixes narrowing accepted input, with the same scope across accepted
 input, stored forms, identity and sentinel classification, both

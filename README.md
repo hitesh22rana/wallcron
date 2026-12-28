@@ -570,7 +570,9 @@ makes an existing type satisfy such an interface.
   clock-independent `Parse`, `Expression()` spelling preservation,
   `Fields()` snapshot semantics (sorted sets, `Seconds` nil versus
   expanded, fresh copies), valid-schedule `String()` round-tripping,
-  and `Timezones()` sorted order with a fresh copy per call. Every
+  the exact invalid-schedule `String()` diagnostic
+  (`wallcron: invalid schedule`, total and not parseable back), and
+  `Timezones()` sorted order with a fresh copy per call. Every
   rejection documented in this README or the package godoc is
   promised in the context stated. A grammar extension means the
   expression grammar only: it is not a loosening of serialized-form
@@ -668,9 +670,11 @@ makes an existing type satisfy such an interface.
   release adds likewise stops failing as unrecognized and is
   accepted or fails for its own underlying reason. That is the
   input becoming recognized, not an existing failure mode being
-  reclassified. Match errors with `errors.Is`; the message text
+  reclassified. Match errors with `errors.Is`; error message text
   may be improved in any release and is not API, and neither is
-  panic message text.
+  panic message text. The exact invalid-schedule `String()`
+  diagnostic above is the one promised diagnostic string, and it is
+  not an error message even though the two currently read the same.
 - The Go 1.23 floor holds for the whole v1 line and is not raised
   at all within v1, not even to a patch release: the `go` directive
   stays `go 1.23` (never `go 1.23.1` or higher) and no `toolchain`
@@ -709,12 +713,11 @@ What this does not promise:
   exception overrides the catalog only-add rule for a catalog-data
   correction, as described above. A change to what the contract
   itself promises is never a bug fix: that is a major version.
-- Undocumented behaviour is not API: internal packages, the exact
-  diagnostic text of `String` for an invalid schedule (only that it
-  is total and does not parse back), struct internals seen through
-  reflection or `fmt` on a bare value, the internal shape of a
-  canonical string beyond whole-string equality, a direct encoding
-  of `Options` or `Fields`, manifest array order and `profile`
+- Undocumented behaviour is not API: internal packages, struct
+  internals seen through reflection or `fmt` on a bare value, the
+  internal shape of a canonical string beyond whole-string
+  equality, a direct encoding of `Options` or `Fields`, manifest
+  array order and `profile`
   format beyond field meaning, and exact timings. Documented
   laziness and search bounds are contract; wall-clock performance
   is not.

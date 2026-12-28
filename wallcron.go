@@ -65,8 +65,9 @@
 // zero Schedule the same way (a nil *Schedule marshals as JSON null
 // through encoding/json; calling the marshal methods directly on a
 // nil *Schedule panics on the value-receiver dereference). String and
-// Equal are total: String renders an invalid schedule as "wallcron:
-// invalid schedule", and two invalid schedules are Equal while an
+// Equal are total: String renders an invalid schedule as exactly
+// "wallcron: invalid schedule" (promised within v1, and not an
+// error message), and two invalid schedules are Equal while an
 // invalid and a valid one are not. The
 // remaining methods (Next, Prev, NextN, Between, Matches, Expression,
 // Timezone, Location, Canonical, Options, Fields) panic on a nil or
@@ -162,10 +163,11 @@
 // failing as unrecognized and is accepted or fails for its own
 // underlying reason, such as ErrTimezoneUnavailable for a newly
 // added zone the runtime cannot load. Match errors with errors.Is,
-// since message text is not API. The Go 1.23 floor is not raised at
-// all within v1, including a patch-level go directive or a
-// toolchain directive
-// above 1.23.0, and go.mod stays dependency-free with no require or
+// since error message text is not API; the exact invalid-schedule
+// String diagnostic above is the one promised diagnostic string.
+// The Go 1.23 floor is not raised at all within v1, including a
+// patch-level go directive or a toolchain directive above 1.23.0,
+// and go.mod stays dependency-free with no require or
 // tool directives; Makefile-pinned tools and the archive script's
 // golang.org/x/mod use live outside go.mod and may change in any
 // release. Runtime timezone rules are not pinned: occurrence
@@ -523,11 +525,12 @@ func (s *Schedule) Location() *time.Location {
 // them, for example
 // "30 2 * * * @ America/New_York fold=second gap=shift-forward" or
 // "15 30 2 * * * @ America/New_York seconds=true". String is total
-// on a *Schedule: a nil or zero receiver returns
-// "wallcron: invalid schedule", which does not parse back, so
-// logging a missing schedule pointer never panics and never looks
-// like a real one. A Schedule value does not implement fmt.Stringer
-// (the receiver is a pointer, so nil stays total), so fmt on a bare
+// on a *Schedule: a nil or zero receiver returns exactly
+// "wallcron: invalid schedule" (promised within v1), which does not
+// parse back, so logging a missing schedule pointer never panics
+// and never looks like a real one. A Schedule value does not
+// implement fmt.Stringer (the receiver is a pointer, so nil stays
+// total), so fmt on a bare
 // value prints struct internals; log the pointer or the String
 // result.
 func (s *Schedule) String() string {

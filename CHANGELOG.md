@@ -41,8 +41,12 @@ the contract).
   marshal methods for a zero `Schedule`, `String` and `Equal` are
   total, the unmarshal methods populate a zero receiver, and the
   remaining methods panic rather than return a lying zero that would
-  silently disable a job. The reserved zero instant is never
-  returned as an occurrence.
+  silently disable a job. The reserved zero instant
+  (0001-01-01T00:00:00Z) is never returned as an occurrence: the
+  searches skip it and continue to the next or previous occurrence,
+  occurrences before it are supported, and an anchor before it
+  finds the next supported occurrence instead of reporting
+  `ErrNoOccurrence`.
 - Field introspection: `Fields()` returns sorted canonical value
   sets and the semantic star bits as fresh copies; `Seconds` is nil
   for a five-field schedule.

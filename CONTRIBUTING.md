@@ -133,7 +133,8 @@ every change before implementing it:
   `database/sql/driver.Valuer` and `sql.Scanner`, or `IsZero` for
   `omitzero`); changing documented semantics (including concurrency,
   immutability, snapshot and copy semantics, `String`
-  round-tripping and `Timezones` order); accepting a documented
+  round-tripping and its exact invalid-schedule diagnostic, and
+  `Timezones` order); accepting a documented
   rejection by default or in a context that promises to reject it;
   loosening serialized-form strictness (unknown or duplicate fields,
   trailing data, malformed suffixes); rejecting input the contract
@@ -160,6 +161,9 @@ every change before implementing it:
   so changing only those is not major.
 
 Error and panic message text is not API; sentinel identity is.
+The exact invalid-schedule `String` diagnostic
+(`wallcron: invalid schedule`) is promised within v1 and is not an
+error message, even though the two currently read the same.
 Runtime timezone rules are not pinned, so a host tzdata change
 moving occurrences or changing timezone availability is not a
 library change. When in doubt, treat the change as breaking and
