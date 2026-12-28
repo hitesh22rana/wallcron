@@ -57,6 +57,7 @@ func (s *Schedule) Canonical() string
 func Canonical(expression, timezone string) (string, error)
 func (s *Schedule) Equal(other *Schedule) bool
 func CanonicalTimezone(timezone string) (string, error)
+func Timezones() []string
 func TimezoneCatalogVersion() string
 ```
 
@@ -245,8 +246,9 @@ Three separately versioned inputs, kept separate:
    catalog name the runtime cannot load is `ErrTimezoneUnavailable`.
    New zones arrive via catalog updates, classified by impact (added
    name, removed name, changed canonical identity), not automatically
-   patch. `CanonicalTimezone` and package-level `Canonical` resolve
-   against the catalog only and never consult runtime zoneinfo.
+   patch. `CanonicalTimezone`, `Timezones` and package-level
+   `Canonical` resolve against the catalog only and never consult
+   runtime zoneinfo.
 2. Runtime offset rules: system zoneinfo, `ZONEINFO`, the Go archive,
    or an embedded `time/tzdata` fallback. The catalog bounds
    identifiers, not runtime transition rules. This library does not
@@ -268,9 +270,19 @@ are aliases of their canonical zone: Africa/Accra and
 Atlantic/Reykjavik resolve to Africa/Abidjan, Europe/Oslo to
 Europe/Berlin, CET to Europe/Brussels and EST to America/Panama. The
 canonical zone's runtime rules are the ones that apply, so CET is not
-a fixed +01:00 offset here; use Etc/GMT-1 for that. Consumers that
+a fixed +01:00 offset here; use Etc/GMT-1 for that.
+
+`Timezones()` lists the canonical names, sorted lexicographically,
+as a fresh copy the caller may modify, for example to populate a
+timezone picker. Aliases are accepted inputs but are not listed,
+because each resolves to a listed name, and host-dependent names are
+neither listed nor accepted. Listing consults the catalog only, so it
+works on a host without timezone data, where `Parse` of a listed name
+can still fail with `ErrTimezoneUnavailable`. Consumers that
 need the same catalog elsewhere (for example a dashboard) should copy
-it from the pinned module version and drift-check the copy.
+it from the pinned module version and drift-check the copy;
+`Timezones()` alone does not carry the alias mapping such a copy
+needs for parity.
 
 ## Testing and fixtures
 
