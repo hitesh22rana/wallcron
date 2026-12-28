@@ -210,9 +210,16 @@ identifier and identity across an update only for as long as the
 runtime can load the zone. Consumer decoders for a copied manifest must ignore
 unknown fields, including inside `profile`; array order and the
 `profile` format are not promised beyond the meaning of the
-existing fields. An IANA release that adds no names or aliases, or whose net
-effect after overrides adds none (a removal-only release preserved by
-override), needs no catalog update and no release. The manifest
+existing fields. An IANA release that adds no names or aliases,
+including a removal-only or re-canonicalization-only release, is
+skipped entirely: no catalog update, no release solely for it, and
+no override or deviation recorded yet, so the catalog version does
+not change. When a later catalog update is taken for additions,
+from that or a subsequent IANA release, the generator then records
+whatever overrides or omissions preserving existing names and
+resolutions against that source requires, and that minor release
+changes the catalog version because its content or recorded
+deviations changed. The manifest
 `version` field is that same opaque catalog version, deviation suffix
 included; `profile.source` names the source IANA release. A catalog
 update that adds names or aliases ships in a minor release, never a

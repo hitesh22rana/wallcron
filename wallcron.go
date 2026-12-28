@@ -105,7 +105,11 @@
 // catalog only to parse the alias spelling; marshaling emits the
 // existing canonical name, so older readers load the marshaled form,
 // while a schedule whose canonical name is new to an older reader
-// is rejected by it.
+// is rejected by it. An IANA release adding no names or aliases,
+// including a removal-only one, is skipped entirely with no
+// deviation recorded yet, so the catalog version does not change;
+// overrides or omissions are recorded when a later update is taken
+// for additions.
 //
 // Minor releases may add exported API other than: exported fields on
 // Schedule, new mutable exported variables other than sentinel

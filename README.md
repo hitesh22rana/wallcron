@@ -460,7 +460,15 @@ Three separately versioned inputs, kept separate:
    and the changelog, or held for a major version. The recorded
    override mechanism behind a deviation is implemented in the
    generator in the first release that needs one; it does not exist
-   yet, and no current release relies on it.
+   yet, and no current release relies on it. An IANA release that
+   adds no names or aliases, including a removal-only or
+   re-canonicalization-only release, is skipped entirely: no
+   catalog update, no release solely for it, and no override or
+   deviation recorded yet, so `TimezoneCatalogVersion()` does not
+   change. When a later catalog update is taken for additions, the
+   overrides or omissions preserving existing names and resolutions
+   against that source are recorded then, and that minor release
+   changes the catalog version.
    `CanonicalTimezone`, `Timezones` and package-level
    `Canonical` resolve against the catalog only and never consult
    runtime zoneinfo.

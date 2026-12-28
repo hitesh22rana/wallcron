@@ -33,9 +33,14 @@ import (
 // or change a resolution is held for a major version; a new IANA
 // name that cannot be added within v1 is omitted with the omission
 // recorded in the deviation suffix and the changelog, or held for
-// a major version. A runtime rules update can change occurrences
-// and timezone availability without changing any identifier or
-// canonical string.
+// a major version. An IANA release that adds no names or aliases,
+// including a removal-only or re-canonicalization-only release, is
+// skipped entirely, with no override or deviation recorded yet, so
+// the version does not change; overrides or omissions are recorded
+// when a later catalog update is taken for additions, and that
+// minor release changes the version. A runtime rules update can
+// change occurrences and timezone availability without changing any
+// identifier or canonical string.
 func TimezoneCatalogVersion() string {
 	return timezoneCatalogVersion
 }

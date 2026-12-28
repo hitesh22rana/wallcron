@@ -161,11 +161,17 @@ with code, fixtures and corpus:
   keep identifier and identity across an update only while the
   runtime can load the zone. Consumer manifest decoders must ignore
   unknown fields, including inside `profile`; array order and the
-  `profile` format are not promised beyond field meaning. A release
-  whose net effect after overrides adds no names or aliases needs
-  no catalog update and no release, and the version changes
-  whenever the name or alias content or the recorded deviations
-  change, and only then, with the deviation suffix distinguishing
+  `profile` format are not promised beyond field meaning. An IANA
+  release that adds no names or aliases, including a removal-only
+  or re-canonicalization-only release, is skipped entirely: no
+  catalog update, no release solely for it, and no override or
+  deviation recorded yet, so the version does not change. When a
+  later catalog update is taken for additions, the generator then
+  records whatever overrides or omissions preserving existing
+  names and resolutions against that source requires, and that
+  minor release changes the version. The version changes whenever
+  the name or alias content or the recorded deviations change, and
+  only then, with the deviation suffix distinguishing
   a correction against the same IANA release, so different content
   or deviations never share a version string. Exact count pins in
   tests change deliberately.
