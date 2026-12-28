@@ -435,7 +435,11 @@ Three separately versioned inputs, kept separate:
    that release to preserve names or resolutions it removed or
    changed, or to omit a new name that cannot be added within v1
    (below). Treat it as an opaque identifier, not a parseable IANA
-   release name.
+   release name. The version changes whenever the name or alias
+   content or the recorded deviations change, and only then, with
+   the deviation suffix distinguishing a correction against the
+   same IANA release, so different content or deviations never
+   share a version string.
    The catalog is authoritative: a name outside it is
    `ErrInvalidTimezone` even if the runtime could load it, and a
    catalog name the runtime cannot load is `ErrTimezoneUnavailable`.
@@ -627,11 +631,14 @@ makes an existing type satisfy such an interface.
   omitted un-addable new IANA name in the deviation suffix and the
   changelog or holding it for a major version. `Timezones()` may
   grow in a minor release when the catalog gains canonical names,
-  and `TimezoneCatalogVersion()` changes only in a minor release and
-  only when catalog content changes. The catalog manifest at
-  `data/timezones.json` keeps its path and the meaning of its
-  existing fields within v1 (new fields may be added in a minor
-  release, and a consumer decoder must ignore unknown fields), so
+  and `TimezoneCatalogVersion()` changes only in a minor release,
+  and it changes whenever the name or alias content or the recorded
+  deviations change (and only then), with the deviation suffix
+  distinguishing a correction against the same IANA release. The
+  catalog manifest at `data/timezones.json` keeps its path and
+  the meaning of its existing fields within v1 (new fields may be
+  added in a minor release, and a consumer decoder must ignore
+  unknown fields), so
   the copy-and-drift-check workflow above survives upgrades; array
   order and the `profile` format are not promised beyond that
   meaning.

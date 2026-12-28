@@ -23,16 +23,19 @@ import (
 // and aliases, in a minor release: it never removes an accepted name or
 // changes which canonical name it resolves to, so it never changes an
 // existing schedule's identity for as long as the runtime can load
-// the zone, and the version string changes only when catalog content
-// changes. That only-add rule takes precedence over correcting
-// catalog data: an add-only correction is a minor update, not a
-// patch, and a correction that would remove a name or change a
-// resolution is held for a major version; a new IANA name that
-// cannot be added within v1 is omitted with the omission recorded in
-// the deviation suffix and the changelog, or held for a major
-// version. A runtime rules update can change
-// occurrences and timezone availability without changing any identifier
-// or canonical string.
+// the zone, and the version string changes whenever the name or
+// alias content or the recorded deviations change, and only then,
+// with the deviation suffix distinguishing a correction against
+// the same IANA release, so different content or deviations never
+// share a version string. That only-add rule takes precedence
+// over correcting catalog data: an add-only correction is a minor
+// update, not a patch, and a correction that would remove a name
+// or change a resolution is held for a major version; a new IANA
+// name that cannot be added within v1 is omitted with the omission
+// recorded in the deviation suffix and the changelog, or held for
+// a major version. A runtime rules update can change occurrences
+// and timezone availability without changing any identifier or
+// canonical string.
 func TimezoneCatalogVersion() string {
 	return timezoneCatalogVersion
 }

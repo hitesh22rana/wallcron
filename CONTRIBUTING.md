@@ -179,10 +179,13 @@ is taken for additions, from that or a subsequent release, record
 the deviation, including any such omission, in the changelog and
 `TimezoneCatalogVersion` names the source IANA release plus a
 deviation suffix for those recorded overrides and omissions; it is
-opaque, not a parseable IANA release name, and it changes only when
-catalog content changes. Stored schedules keep their identifier and
-identity across an update only for as long as the runtime can load
-the zone. Consumer decoders for a copied manifest must ignore
+opaque, not a parseable IANA release name, and it changes whenever
+the name or alias content or the recorded deviations change, and
+only then, with the deviation suffix distinguishing a correction
+against the same IANA release, so different content or deviations
+never share a version string. Stored schedules keep their
+identifier and identity across an update only for as long as the
+runtime can load the zone. Consumer decoders for a copied manifest must ignore
 unknown fields, including inside `profile`; array order and the
 `profile` format are not promised beyond the meaning of the
 existing fields. An IANA release that adds no names or aliases, or whose net

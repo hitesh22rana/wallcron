@@ -161,10 +161,14 @@ with code, fixtures and corpus:
   keep identifier and identity across an update only while the
   runtime can load the zone. Consumer manifest decoders must ignore
   unknown fields, including inside `profile`; array order and the
-  `profile` format are not promised beyond field meaning. A release whose net effect after overrides adds no names or
-  aliases needs no catalog update and no release, and the version
-  changes only when catalog content changes. Exact count pins in tests
-  change deliberately.
+  `profile` format are not promised beyond field meaning. A release
+  whose net effect after overrides adds no names or aliases needs
+  no catalog update and no release, and the version changes
+  whenever the name or alias content or the recorded deviations
+  change, and only then, with the deviation suffix distinguishing
+  a correction against the same IANA release, so different content
+  or deviations never share a version string. Exact count pins in
+  tests change deliberately.
 
 ## Quality gates
 
