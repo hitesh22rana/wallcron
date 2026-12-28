@@ -211,7 +211,7 @@ over the whole object, an anonymous nil `*Schedule` panics instead
 of marshaling as `null`, and unmarshaling rejects sibling fields as
 unknown. A nil `*Schedule` used as a JSON map key marshals as an
 empty-string key through `encoding/json` and does not load back; a
-zero pointer key returns `ErrInvalidSchedule`. A `Schedule` value
+zero pointer key fails to marshal. A `Schedule` value
 does not implement `fmt.Stringer` (the `String` receiver is a
 pointer, so nil stays total), so `fmt` on a bare value prints struct
 internals; log the pointer or the `String` result. Storing
