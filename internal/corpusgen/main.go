@@ -180,8 +180,6 @@ func sentinelName(err error) string {
 		return "ErrInvalidTimezone"
 	case errors.Is(err, wallcron.ErrTimezoneUnavailable):
 		return "ErrTimezoneUnavailable"
-	case errors.Is(err, wallcron.ErrNoOccurrence):
-		return "ErrNoOccurrence"
 	default:
 		return "unknown"
 	}
