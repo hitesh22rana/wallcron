@@ -3,7 +3,9 @@
 ## Development
 
 Go 1.23 is the floor; CI tests the floor and the latest stable Go on
-Linux and Windows.
+Linux and Windows. Other platforms, including darwin and wasm, are
+best-effort only as to CI coverage and runtime timezone loading,
+neither of which is guaranteed there.
 
 ```sh
 make lint

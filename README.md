@@ -453,7 +453,10 @@ Three separately versioned inputs, kept separate:
    new IANA name that cannot be added without breaking v1 (for
    example because adding it would change an existing resolution) is
    either omitted, with the omission recorded in the deviation suffix
-   and the changelog, or held for a major version.
+   and the changelog, or held for a major version. The recorded
+   override mechanism behind a deviation is implemented in the
+   generator in the first release that needs one; it does not exist
+   yet, and no current release relies on it.
    `CanonicalTimezone`, `Timezones` and package-level
    `Canonical` resolve against the catalog only and never consult
    runtime zoneinfo.
