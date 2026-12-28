@@ -161,3 +161,35 @@ func BenchmarkWorstCases(b *testing.B) {
 		})
 	}
 }
+
+// BenchmarkIterationDense measures dense iteration throughput, not
+// just the first few steps: NextN and Between are repeated Next, so
+// 10,000 per-minute occurrences cost one search per occurrence.
+// Report allocations with -benchmem.
+func BenchmarkIterationDense(b *testing.B) {
+	schedule, err := wallcron.Parse("* * * * *", "UTC")
+	if err != nil {
+		b.Fatal(err)
+	}
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	const occurrences = 10000
+	b.Run("NextN", func(b *testing.B) {
+		for i := 0; i < b.N; i++ {
+			if got := schedule.NextN(start, occurrences); len(got) != occurrences {
+				b.Fatalf("NextN = %d occurrences, want %d", len(got), occurrences)
+			}
+		}
+	})
+	b.Run("Between", func(b *testing.B) {
+		end := start.Add(occurrences * time.Minute)
+		for i := 0; i < b.N; i++ {
+			count := 0
+			for range schedule.Between(start, end) {
+				count++
+			}
+			if count != occurrences {
+				b.Fatalf("Between = %d occurrences, want %d", count, occurrences)
+			}
+		}
+	})
+}

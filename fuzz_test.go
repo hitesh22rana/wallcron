@@ -12,8 +12,9 @@ import (
 // round-trips through Expression/Timezone to an Equal schedule with an
 // identical Canonical; Next is strictly after the anchor or zero;
 // Prev is strictly before the anchor and matching, or zero; NextN
-// and a bounded Between prefix agree with Next, are strictly
-// increasing and matching, and stay inside (anchor, end];
+// and a bounded Between agree step for step with a repeated-Next
+// cursor, including exhaustion below the bound, are strictly
+// increasing and matching, and Between stays inside (anchor, end];
 // equivalence is reflexive and symmetric and agrees with
 // canonical-string equality; and package-level Canonical (catalog
 // only) succeeds exactly when the expression and timezone are valid,
@@ -69,32 +70,40 @@ func FuzzParse(f *testing.F) {
 		if prev := schedule.Prev(anchor); !prev.IsZero() && (!prev.Before(anchor) || !schedule.Matches(prev)) {
 			t.Fatalf("Prev(%q, %q) = %s, want a matching occurrence strictly before %s or zero", expression, timezone, prev, anchor)
 		}
-		nextN := schedule.NextN(anchor, 3)
+		// NextN and Between must agree step for step with an
+		// independent repeated-Next cursor, including exhaustion:
+		// stopping early, duplicating a yield or padding all break
+		// the comparison, not just a wrong first value.
+		nextN := schedule.NextN(anchor, 50)
+		cursor := anchor
 		for i, occurrence := range nextN {
-			if !occurrence.After(anchor) || !schedule.Matches(occurrence) ||
-				(i > 0 && !occurrence.After(nextN[i-1])) {
-				t.Fatalf("NextN(%q, %q) = %v, want matching occurrences strictly after %s, increasing", expression, timezone, nextN, anchor)
+			want := schedule.Next(cursor)
+			if want.IsZero() || !occurrence.Equal(want) || !occurrence.After(cursor) || !schedule.Matches(occurrence) {
+				t.Fatalf("NextN(%q, %q)[%d] = %s, want repeated Next %s, matching", expression, timezone, i, occurrence, want)
 			}
+			cursor = occurrence
 		}
-		if next := schedule.Next(anchor); (len(nextN) == 0) != next.IsZero() ||
-			(len(nextN) > 0 && !nextN[0].Equal(next)) {
-			t.Fatalf("NextN(%q, %q) = %v disagrees with Next = %s", expression, timezone, nextN, next)
+		if len(nextN) < 50 && !schedule.Next(cursor).IsZero() {
+			t.Fatalf("NextN(%q, %q) stopped at %v before the horizon did", expression, timezone, nextN)
 		}
 		end := anchor.Add(48 * time.Hour)
 		count := 0
+		cursor = anchor
 		for occurrence := range schedule.Between(anchor, end) {
-			if !occurrence.After(anchor) || occurrence.After(end) || !schedule.Matches(occurrence) {
-				t.Fatalf("Between(%q, %q) yielded %s outside (anchor, end] or not matching", expression, timezone, occurrence)
+			want := schedule.Next(cursor)
+			if want.IsZero() || want.After(end) || !occurrence.Equal(want) ||
+				!occurrence.After(cursor) || !schedule.Matches(occurrence) {
+				t.Fatalf("Between(%q, %q) yielded %s, want repeated Next %s inside (anchor, end], increasing, matching", expression, timezone, occurrence, want)
 			}
-			if count < len(nextN) && !occurrence.Equal(nextN[count]) {
-				t.Fatalf("Between(%q, %q) prefix disagrees with NextN %v at %d", expression, timezone, nextN, count)
-			}
-			if len(nextN) < 3 && count >= len(nextN) {
-				t.Fatalf("Between(%q, %q) yielded past the horizon stop in NextN %v", expression, timezone, nextN)
-			}
+			cursor = occurrence
 			count++
 			if count == 50 {
 				break
+			}
+		}
+		if count < 50 {
+			if want := schedule.Next(cursor); !want.IsZero() && !want.After(end) {
+				t.Fatalf("Between(%q, %q) stopped after %d yields, want %s next inside the window", expression, timezone, count, want)
 			}
 		}
 		other, err := wallcron.Parse(otherExpression, otherTimezone)

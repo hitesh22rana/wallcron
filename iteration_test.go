@@ -317,6 +317,42 @@ func TestBetweenLazyAndEarlyBreak(t *testing.T) {
 	))
 }
 
+// TestBetweenSearchesOnlyWhatIsConsumed pins the laziness contract
+// by allocation count, not timing: a horizon search allocates
+// hundreds of times, a cheap step a handful, so each scenario below
+// stays far under the bound only if no extra search happens.
+// Construction searches nothing, breaking after one yield searches
+// once, yielding the exact end needs no lookahead horizon search,
+// and a reversed window returns without searching at all.
+func TestBetweenSearchesOnlyWhatIsConsumed(t *testing.T) {
+	sydney := mustParse(t, "* 2 1-7 10 */7", "Australia/Sydney")
+	last := time.Date(2007, 10, 6, 16, 59, 0, 0, time.UTC)
+	far := time.Date(3000, 1, 1, 0, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name string
+		run  func()
+	}{
+		{"construction", func() { _ = sydney.Between(last, far) }},
+		{"early break", func() {
+			for range sydney.Between(last.Add(-time.Minute), far) {
+				break
+			}
+		}},
+		{"exact end fully consumed", func() {
+			// End in the schedule location, not UTC: the
+			// no-lookahead stop compares instants, not structs.
+			_ = slices.Collect(sydney.Between(last.Add(-time.Minute), last.In(sydney.Location())))
+		}},
+		{"reversed window", func() {
+			_ = slices.Collect(sydney.Between(far, last))
+		}},
+	} {
+		if allocs := testing.AllocsPerRun(10, tc.run); allocs > 50 {
+			t.Errorf("%s allocated %.0f times per run, want at most 50 (an extra horizon search allocates hundreds)", tc.name, allocs)
+		}
+	}
+}
+
 // TestBetweenRerangeAndInterleave pins per-range state: a sequence
 // ranged partially, then in full, then interleaved with another
 // range of itself, yields the same occurrences each time.
