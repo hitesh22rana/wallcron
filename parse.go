@@ -28,44 +28,9 @@ func parseField(field string, spec fieldSpec) (parsedField, error) {
 			step = parsedStep
 		}
 
-		var low, high int
-		switch {
-		case rangePart == "*":
-			low, high = spec.min, spec.max
-		case strings.Contains(rangePart, "-"):
-			lowToken, highToken, _ := strings.Cut(rangePart, "-")
-			parsedLow, err := parseFieldValue(lowToken, spec)
-			if err != nil {
-				return parsedField{}, err
-			}
-			parsedHigh, err := parseFieldValue(highToken, spec)
-			if err != nil {
-				return parsedField{}, err
-			}
-			if parsedLow > parsedHigh {
-				return parsedField{}, fmt.Errorf("beginning of range (%d) beyond end of range (%d) in %s field %q", parsedLow, parsedHigh, spec.name, field)
-			}
-			low, high = parsedLow, parsedHigh
-		default:
-			value, err := parseFieldValue(rangePart, spec)
-			if err != nil {
-				return parsedField{}, err
-			}
-			low = value
-			// "2/3" means every 3 starting at 2, as in standard cron.
-			// The step runs over canonical values up to spec.max, so
-			// day-of-week "7/2" starts at Sunday and means the same
-			// as "SUN/2" and "0/2", and existing forms keep their
-			// meaning: "1/2" is Monday/Wednesday/Friday and "5/2"
-			// is Friday alone, with no Sunday appearing from the
-			// alias value 7. A stepped range, by contrast, steps
-			// positionally through its endpoints: "5-7/2" is
-			// Friday and Sunday, "1-7/2" adds Sunday to "1/2".
-			high = value
-			if hasStep {
-				low = canonicalFieldValue(value, spec)
-				high = spec.max
-			}
+		low, high, err := parseRange(rangePart, field, spec, hasStep)
+		if err != nil {
+			return parsedField{}, err
 		}
 		for value := low; value <= high; value += step {
 			mask |= 1 << uint(canonicalFieldValue(value, spec))
@@ -77,6 +42,34 @@ func parseField(field string, spec fieldSpec) (parsedField, error) {
 		values = append(values, bits.TrailingZeros64(remaining))
 	}
 	return parsedField{values: values, mask: mask, star: star}, nil
+}
+
+func parseRange(token, field string, spec fieldSpec, hasStep bool) (low, high int, err error) {
+	if token == "*" {
+		return spec.min, spec.max, nil
+	}
+	start, end, ranged := strings.Cut(token, "-")
+	low, err = parseFieldValue(start, spec)
+	if err != nil {
+		return 0, 0, err
+	}
+	if !ranged {
+		if hasStep {
+			// A single stepped value starts at its canonical value (7/2 is SUN/2).
+			return canonicalFieldValue(low, spec), spec.max, nil
+		}
+		return low, low, nil
+	}
+
+	// Range endpoints stay positional so 5-7/2 includes Friday and Sunday.
+	high, err = parseFieldValue(end, spec)
+	if err != nil {
+		return 0, 0, err
+	}
+	if low > high {
+		return 0, 0, fmt.Errorf("beginning of range (%d) beyond end of range (%d) in %s field %q", low, high, spec.name, field)
+	}
+	return low, high, nil
 }
 
 // canonicalFieldValue maps an accepted input value to the value stored
