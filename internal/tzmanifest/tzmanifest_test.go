@@ -18,7 +18,9 @@ func TestParseValid(t *testing.T) {
 	}
 }
 
-// Insert invalid canonical entries before UTC so every alias still has its target.
+// Invalid canonical entries are inserted at their sorted position
+// and preserve every alias target, so each case isolates one guard
+// instead of also tripping the sortedness check.
 func TestParseRejects(t *testing.T) {
 	mutate := func(old, replacement string) string {
 		if !strings.Contains(validManifest, old) {
@@ -47,13 +49,13 @@ func TestParseRejects(t *testing.T) {
 		"null canonical":       mutate(`"canonical":["Africa/Abidjan","Asia/Kolkata","UTC"]`, `"canonical":null`),
 		"empty canonical":      mutate(`"canonical":["Africa/Abidjan","Asia/Kolkata","UTC"]`, `"canonical":[]`),
 		"missing canonical":    mutate(`"canonical":["Africa/Abidjan","Asia/Kolkata","UTC"],`, ``),
-		"null canonical name":  mutate(`"UTC"]`, `null,"UTC"]`),
-		"empty canonical name": mutate(`"UTC"]`, `"","UTC"]`),
-		"padded canonical":     mutate(`"UTC"]`, `" Asia/Kolkata","UTC"]`),
-		"duplicate canonical":  mutate(`"UTC"]`, `"Africa/Abidjan","UTC"]`),
-		"canonical case clash": mutate(`"UTC"]`, `"africa/abidjan","UTC"]`),
+		"null canonical name":  mutate(`"canonical":["Africa/Abidjan"`, `"canonical":[null,"Africa/Abidjan"`),
+		"empty canonical name": mutate(`"canonical":["Africa/Abidjan"`, `"canonical":["","Africa/Abidjan"`),
+		"padded canonical":     mutate(`"canonical":["Africa/Abidjan"`, `"canonical":[" Asia/Kolkata","Africa/Abidjan"`),
+		"duplicate canonical":  mutate(`"Africa/Abidjan","Asia/Kolkata"`, `"Africa/Abidjan","Africa/Abidjan","Asia/Kolkata"`),
+		"canonical case clash": mutate(`"UTC"]`, `"UTC","africa/abidjan"]`),
 		"long canonical": mutate(`"UTC"]`,
-			`"`+strings.Repeat("A", MaxTimezoneLength+1)+`","UTC"]`),
+			`"Europe/`+strings.Repeat("A", MaxTimezoneLength+1-len("Europe/"))+`","UTC"]`),
 		"null aliases":    mutate(`"aliases":[["Africa/Accra","Africa/Abidjan"],["Asia/Calcutta","Asia/Kolkata"]]`, `"aliases":null`),
 		"empty aliases":   mutate(`"aliases":[["Africa/Accra","Africa/Abidjan"],["Asia/Calcutta","Asia/Kolkata"]]`, `"aliases":[]`),
 		"missing aliases": mutate(`,"aliases":[["Africa/Accra","Africa/Abidjan"],["Asia/Calcutta","Asia/Kolkata"]]`, ``),
@@ -92,11 +94,11 @@ func TestParseRejects(t *testing.T) {
 		"file also excluded":    mutate(`"excludedFiles":["backzone"]`, `"excludedFiles":["africa"]`),
 		"space canonical":       mutate(`"UTC"]`, `"UT C","UTC"]`),
 		"control canonical":     mutate(`"UTC"]`, `"UT\u0001C","UTC"]`),
-		"unicode canonical":     mutate(`"UTC"]`, `"\u00dcTC","UTC"]`),
+		"unicode canonical":     mutate(`"UTC"]`, `"UTC","\u00dcTC"]`),
 		"dot canonical":         mutate(`"UTC"]`, `"UT.C","UTC"]`),
-		"leading slash":         mutate(`"UTC"]`, `"/UTC","UTC"]`),
+		"leading slash":         mutate(`"canonical":["Africa/Abidjan"`, `"canonical":["/UTC","Africa/Abidjan"`),
 		"empty segment":         mutate(`"UTC"]`, `"Etc//UTC","UTC"]`),
-		"trailing slash":        mutate(`"UTC"]`, `"UTC/","UTC"]`),
+		"trailing slash":        mutate(`"UTC"]`, `"UTC","UTC/"]`),
 		"host canonical":        mutate(`"UTC"]`, `"Factory","UTC"]`),
 		"space alias":           mutate(`["Asia/Calcutta","Asia/Kolkata"]`, `["Asia/ Calcutta","Asia/Kolkata"]`),
 		"host alias":            mutate(`["Asia/Calcutta","Asia/Kolkata"]`, `["Local","Asia/Kolkata"]`),
@@ -111,6 +113,13 @@ func TestParseRejects(t *testing.T) {
 		"padded profile source": mutate(`"source":"s"`, `"source":" s"`),
 		"padded profile zic":    mutate(`"zic":"z"`, `"zic":"z "`),
 		"duplicate excluded":    mutate(`"excludedFiles":["backzone"]`, `"excludedFiles":["backzone","BACKZONE"]`),
+		"unsorted canonical":    mutate(`"Africa/Abidjan","Asia/Kolkata"`, `"Asia/Kolkata","Africa/Abidjan"`),
+		"unsorted aliases":      mutate(`[["Africa/Accra","Africa/Abidjan"],["Asia/Calcutta","Asia/Kolkata"]]`, `[["Asia/Calcutta","Asia/Kolkata"],["Africa/Accra","Africa/Abidjan"]]`),
+		// Later inversions: the first pair is ordered, so a validator
+		// checking only that pair would accept these.
+		"unsorted canonical later": mutate(`"Asia/Kolkata","UTC"]`, `"UTC","Asia/Kolkata"]`),
+		"unsorted aliases later": mutate(`[["Africa/Accra","Africa/Abidjan"],["Asia/Calcutta","Asia/Kolkata"]]`,
+			`[["Africa/Accra","Africa/Abidjan"],["US/Eastern","UTC"],["Asia/Calcutta","Asia/Kolkata"]]`),
 	} {
 		if _, err := Parse([]byte(contents)); err == nil {
 			t.Errorf("Parse with %s succeeded, want error", name)
@@ -119,7 +128,7 @@ func TestParseRejects(t *testing.T) {
 }
 
 func TestParseAcceptsMaxLengthName(t *testing.T) {
-	name := strings.Repeat("A", MaxTimezoneLength)
+	name := "Asia/" + strings.Repeat("A", MaxTimezoneLength-len("Asia/"))
 	contents := strings.Replace(validManifest, `"Asia/Kolkata"`, `"`+name+`"`, 1)
 	contents = strings.Replace(contents, `["Asia/Calcutta","Asia/Kolkata"]`,
 		`["Asia/Calcutta","`+name+`"]`, 1)

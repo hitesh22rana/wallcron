@@ -5,7 +5,7 @@ package wallcron
 // timezoneCatalogVersion is the IANA release the catalog was generated from.
 const timezoneCatalogVersion = "2026f"
 
-// timezoneCanonicalNames lists every canonical catalog name.
+// timezoneCanonicalNames lists every canonical catalog name, sorted lexicographically.
 var timezoneCanonicalNames = []string{
 	"Africa/Abidjan",
 	"Africa/Algiers",

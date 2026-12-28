@@ -33,9 +33,9 @@
 // iterate occurrences forward as repeated Next (Between lazily, over
 // (start, end]), and Matches reports whether an instant is an
 // occurrence, by local wall time. Timezone names are resolved against
-// the built-in catalog (see TimezoneCatalogVersion), which bounds
-// identifiers only; the
-// transition rules themselves come from the runtime timezone database.
+// the built-in catalog (see Timezones and TimezoneCatalogVersion),
+// which bounds identifiers only; the transition rules themselves come
+// from the runtime timezone database.
 // Parse is therefore clock-independent but runtime timezone availability
 // dependent: a catalog name the runtime cannot load fails with
 // ErrTimezoneUnavailable.

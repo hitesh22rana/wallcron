@@ -2,6 +2,7 @@ package wallcron
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -19,6 +20,28 @@ import (
 // identifier or canonical string.
 func TimezoneCatalogVersion() string {
 	return timezoneCatalogVersion
+}
+
+// Timezones returns the canonical timezone names in the built-in
+// catalog, sorted lexicographically, for example to populate a timezone
+// picker. Only canonical names are listed: aliases such as
+// Asia/Calcutta, US/Eastern and Etc/UTC are accepted by Parse and
+// CanonicalTimezone but resolve to a listed name (Asia/Kolkata,
+// America/New_York and UTC), so they are not listed separately, and
+// host-dependent names such as Local and Factory are neither listed
+// nor accepted. Every returned name resolves to itself through
+// CanonicalTimezone.
+//
+// The result is a fresh copy on every call: the caller may sort,
+// filter or modify it without affecting the catalog or later calls.
+// Timezones consults the catalog only and never loads runtime
+// timezone rules, so it returns the same names on a host without
+// timezone data; a listed name can still fail in Parse with
+// ErrTimezoneUnavailable there. The list is versioned by
+// TimezoneCatalogVersion: a catalog update can add or remove a name,
+// or turn a canonical name into an alias of another.
+func Timezones() []string {
+	return slices.Clone(timezoneCanonicalNames)
 }
 
 // CanonicalTimezone resolves a timezone name against the catalog only:

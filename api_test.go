@@ -2,6 +2,7 @@ package wallcron_test
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -271,6 +272,75 @@ func TestCanonicalTimezoneCatalogAuthority(t *testing.T) {
 	}
 	if got := wallcron.TimezoneCatalogVersion(); got != "2026f" {
 		t.Errorf("TimezoneCatalogVersion() = %q, want 2026f", got)
+	}
+}
+
+// TestTimezones: the catalog listing is canonical names only, sorted,
+// and a fresh copy the caller may modify. Aliases stay accepted inputs
+// but are not listed, because each resolves to a listed name.
+func TestTimezones(t *testing.T) {
+	zones := wallcron.Timezones()
+	if len(zones) != 343 {
+		t.Fatalf("Timezones() has %d names, want 343 (tzdata %s, catalog profile)",
+			len(zones), wallcron.TimezoneCatalogVersion())
+	}
+	if zones[0] != "Africa/Abidjan" || zones[len(zones)-1] != "UTC" {
+		t.Errorf("Timezones() runs %q to %q, want Africa/Abidjan to UTC",
+			zones[0], zones[len(zones)-1])
+	}
+	for i := 1; i < len(zones); i++ {
+		if zones[i-1] >= zones[i] {
+			t.Errorf("Timezones()[%d:%d] = %q, %q, want strictly increasing (sorted, no duplicates)",
+				i-1, i+1, zones[i-1], zones[i])
+		}
+	}
+	for _, want := range []string{
+		"Africa/Abidjan", "America/New_York", "Asia/Kolkata",
+		"Australia/Sydney", "Etc/GMT-1", "Europe/Berlin", "UTC",
+	} {
+		if !slices.Contains(zones, want) {
+			t.Errorf("Timezones() does not contain canonical name %q", want)
+		}
+	}
+	for _, alias := range []string{
+		"Africa/Accra", "Asia/Calcutta", "CET", "Etc/UTC", "Europe/Oslo",
+		"Factory", "GMT", "Local", "US/Eastern",
+	} {
+		if slices.Contains(zones, alias) {
+			t.Errorf("Timezones() contains %q, want canonical names only", alias)
+		}
+	}
+	// Every listed name is canonical: it resolves to itself, in its
+	// listed spelling, through the catalog.
+	for _, zone := range zones {
+		got, err := wallcron.CanonicalTimezone(zone)
+		if err != nil || got != zone {
+			t.Errorf("CanonicalTimezone(listed %q) = (%q, %v), want (%q, nil)", zone, got, err, zone)
+		}
+	}
+	// Two results held at once are independent: modifying one must
+	// not overwrite the other through shared backing storage.
+	first, second := wallcron.Timezones(), wallcron.Timezones()
+	first[0] = "Mars/Olympus"
+	if second[0] != "Africa/Abidjan" {
+		t.Errorf("second Timezones() result[0] = %q after modifying the first, want Africa/Abidjan (shared backing storage)", second[0])
+	}
+	// The result is a defensive copy: modifying it, including sorting
+	// it in reverse and overwriting entries, affects neither the
+	// catalog nor the next call.
+	zones[0] = "Mars/Olympus"
+	slices.Reverse(zones)
+	if zones = append(zones, "Mars/Olympus"); len(zones) != 344 {
+		t.Fatalf("append to Timezones() result = %d names, want 344", len(zones))
+	}
+	again := wallcron.Timezones()
+	if len(again) != 343 || again[0] != "Africa/Abidjan" || again[len(again)-1] != "UTC" ||
+		!slices.IsSorted(again) || slices.Contains(again, "Mars/Olympus") {
+		t.Errorf("Timezones() after caller modified a previous result = %d names %q to %q, want the pristine catalog",
+			len(again), again[0], again[len(again)-1])
+	}
+	if got, err := wallcron.CanonicalTimezone("Africa/Abidjan"); err != nil || got != "Africa/Abidjan" {
+		t.Errorf("CanonicalTimezone after caller modified Timezones() result = (%q, %v), want (Africa/Abidjan, nil)", got, err)
 	}
 }
 

@@ -355,7 +355,7 @@ func renderTables(m *manifest) []byte {
 	b.WriteString("package wallcron\n\n")
 	b.WriteString("// timezoneCatalogVersion is the IANA release the catalog was generated from.\n")
 	fmt.Fprintf(&b, "const timezoneCatalogVersion = %q\n\n", m.Version)
-	b.WriteString("// timezoneCanonicalNames lists every canonical catalog name.\n")
+	b.WriteString("// timezoneCanonicalNames lists every canonical catalog name, sorted lexicographically.\n")
 	b.WriteString("var timezoneCanonicalNames = []string{\n")
 	for _, name := range m.Canonical {
 		fmt.Fprintf(&b, "\t%q,\n", name)

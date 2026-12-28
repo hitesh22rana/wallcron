@@ -38,6 +38,10 @@ with code, fixtures and corpus:
   clock-independent but runtime timezone availability dependent.
   `CanonicalTimezone` and package-level `Canonical` consult the
   catalog only; identity never loads runtime rules.
+- `Timezones()` lists canonical catalog names only, sorted
+  lexicographically, as a fresh copy per call. Aliases are accepted
+  inputs but never listed; listing never loads runtime rules, so a
+  listed name can still be `ErrTimezoneUnavailable` in `Parse`.
 - `Prev` mirrors `Next` strictly before its anchor, examining one
   later wall date first (fixed schedules too: first-fold occurrences
   can belong to it).
