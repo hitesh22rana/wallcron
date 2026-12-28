@@ -6,6 +6,11 @@ import (
 	"testing"
 )
 
+const (
+	modulePath  = "github.com/hitesh22rana/wallcron"
+	moduleBlock = "module (\n\t" + modulePath + "\n)\n"
+)
+
 func TestFindSkipsLookalikeModule(t *testing.T) {
 	original, wdErr := os.Getwd()
 	if wdErr != nil {
@@ -26,7 +31,8 @@ func TestFindSkipsLookalikeModule(t *testing.T) {
 
 	// TMPDIR may itself be inside a wallcron checkout.
 	before, beforeErr := Find()
-	if err := os.WriteFile("go.mod", []byte("module github.com/hitesh22rana/wallcron-other\n"), 0o600); err != nil {
+	const lookalike = "module " + modulePath + "-other\n"
+	if err := os.WriteFile("go.mod", []byte(lookalike), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := Find(); got != before || (err == nil) != (beforeErr == nil) {
@@ -37,16 +43,26 @@ func TestFindSkipsLookalikeModule(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module (\n\tgithub.com/hitesh22rana/wallcron\n)\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte(moduleBlock), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := Find(); err != nil || got != root {
-		t.Errorf("Find() = (%q, %v), want parent %q", got, err, root)
+	for _, contents := range []string{
+		lookalike,
+		moduleBlock + "module example.com/other\n",
+		"module\u00a0" + modulePath + "\n",
+	} {
+		if err := os.WriteFile("go.mod", []byte(contents), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := Find(); err != nil || got != root {
+			t.Errorf("child go.mod %q: Find() = (%q, %v), want parent %q", contents, got, err, root)
+		}
 	}
 }
 
 func TestIsWallcronModule(t *testing.T) {
-	const path = "github.com/hitesh22rana/wallcron"
+	const path = modulePath
+	const single = "module " + path + "\n"
 	for _, tc := range []struct {
 		contents string
 		want     bool
@@ -59,6 +75,19 @@ func TestIsWallcronModule(t *testing.T) {
 		{"module example.com/other // module " + path, false},
 		{"module " + path + " extra", false},
 		{"module \"" + path, false},
+		{single + single, false},
+		{single + moduleBlock, false},
+		{moduleBlock + "module example.com/other\n", false},
+		{moduleBlock + moduleBlock, false},
+		{single + "module (\n", false},
+		{moduleBlock + "module\n", false},
+		{moduleBlock + "module ()\nmodule (\n)\n", true},
+		{"module\u00a0" + path, false},
+		{single + "module\u00a0example.com/other", false},
+		{single + "module (\u00a0)", false},
+		{"module (\n\u2003" + path + "\n)", false},
+		{"module " + path + "\u00a0// comment", false},
+		{"module\r" + path + " // comment\u00a0", true},
 		{"module (\n\t" + path + "\n)\n\ngo 1.23\n", true},
 		{"module( // root\r\n\t\"" + path + "\" // root\r\n) // done\r\n", true},
 		{"module (\n\texample.com/other\n)", false},

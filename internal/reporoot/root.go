@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 // Find locates the module root by walking up from the working
@@ -30,57 +31,53 @@ func Find() (string, error) {
 }
 
 func isWallcronModule(contents string) bool {
-	inModuleBlock := false
-	inOtherBlock := false
-	blockPath := ""
-	blockSeen := false
+	// go.mod accepts only spaces, tabs and carriage returns within a line.
+	const space = " \t\r"
+	block := ""
+	found := false
 	for _, line := range strings.Split(contents, "\n") {
 		line, _, _ = strings.Cut(line, "//")
-		fields := strings.Fields(line)
-		if inOtherBlock {
-			if len(fields) == 1 && fields[0] == ")" {
-				inOtherBlock = false
-			}
+		line = strings.Trim(line, space)
+		if line == "" {
 			continue
 		}
-		if inModuleBlock {
-			switch {
-			case len(fields) == 0:
-			case len(fields) == 1 && fields[0] == ")" && !blockSeen:
-				// An empty module block is a no-op; keep scanning.
-				inModuleBlock = false
-			case len(fields) == 1 && fields[0] == ")":
-				return isWallcronPath(blockPath)
-			case len(fields) == 1 && !blockSeen:
-				blockPath = fields[0]
-				blockSeen = true
-			default:
+
+		directive := block
+		if block == "" {
+			i := strings.IndexAny(line, space+"(")
+			if i < 0 {
+				i = len(line)
+			}
+			directive = line[:i]
+			line = strings.TrimLeft(line[i:], space)
+			if directive == "" || strings.ContainsFunc(directive, unicode.IsSpace) {
 				return false
 			}
+			if rest, ok := strings.CutPrefix(line, "("); ok {
+				switch strings.TrimLeft(rest, space) {
+				case "":
+					block = directive
+				case ")":
+					// Empty blocks declare nothing.
+				default:
+					return false
+				}
+				continue
+			}
+		} else if line == ")" {
+			block = ""
 			continue
 		}
-		if (len(fields) == 2 && fields[0] == "module" && fields[1] == "(") ||
-			(len(fields) == 1 && fields[0] == "module(") {
-			inModuleBlock = true
-			blockPath = ""
-			blockSeen = false
-			continue
+
+		if directive == "module" {
+			// A second declaration invalidates the first, even across blocks.
+			if found || !isWallcronPath(line) {
+				return false
+			}
+			found = true
 		}
-		if len(fields) == 2 && fields[0] == "module" && fields[1] == "()" {
-			// A single-line empty module block is also a no-op.
-			continue
-		}
-		if (len(fields) == 2 && fields[1] == "(") ||
-			(len(fields) == 1 && strings.HasSuffix(fields[0], "(")) {
-			inOtherBlock = true
-			continue
-		}
-		if len(fields) != 2 || fields[0] != "module" {
-			continue
-		}
-		return isWallcronPath(fields[1])
 	}
-	return false
+	return found && block == ""
 }
 
 func isWallcronPath(path string) bool {
