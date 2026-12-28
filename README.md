@@ -95,8 +95,10 @@ there is no occurrence within the horizon. `Prev` mirrors `Next` in
 reverse: the last occurrence strictly before its anchor, with
 `PrevBefore` as the parse-and-error form. `Matches` reports whether
 an instant is an occurrence, aligned by local wall time: its local
-second and nanosecond must be zero, so historical offsets with seconds
-still match, and the reserved zero instant never matches. The fold rule
+second and nanosecond must be zero (gap-shifted occurrences below are
+the exception), so historical offsets with seconds still match, and
+the reserved zero instant never matches. Only the instant matters,
+never the location attached to it. The fold rule
 is the same as `Next`: by default both instants of a repeated wall time
 for star minute or hour fields, only the first when both are fixed, or
 whatever fold policy the schedule was parsed with. A gap-shifted

@@ -53,12 +53,14 @@ with code, fixtures and corpus:
   later wall date first (fixed schedules too: first-fold occurrences
   can belong to it).
 - `Matches` aligns by local wall time, not UTC: local second and
-  nanosecond must be zero, repeated wall times match the instants the
-  fold policy selects, a gap-shifted occurrence matches at its shifted
-  instant (candidate wall times derived from the instant and the
-  neighboring segment offsets; its local second need not be zero
-  when the gap length is not a whole number of minutes), and the zero
-  instant never matches.
+  nanosecond must be zero (gap-shifted occurrences are the exception),
+  repeated wall times match the instants the fold policy selects, a
+  gap-shifted occurrence matches at its shifted instant (candidate
+  wall times derived from the instant and the neighboring segment
+  offsets, in a UTC container so the caller's location never leaks in;
+  its local second need not be zero when the gap length is not a whole
+  number of minutes), and the zero instant never matches. Only the
+  instant matters, never the location attached to it.
 - `NextN` and `Between` are repeated `Next`: the horizon applies per
   step, not to the whole result. `Between` is a lazy `iter.Seq` over
   `(start, end]`, empty when `end <= start`, re-rangeable, and
