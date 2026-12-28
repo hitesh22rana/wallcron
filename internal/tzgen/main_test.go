@@ -109,55 +109,66 @@ func TestGenerateRejects(t *testing.T) {
 }
 
 func TestParseManifestStrictDecoding(t *testing.T) {
-	valid := `{"version":"2099a","profile":{"source":"s","files":[],"excludedFiles":[],"zic":"z","notes":"n"},"canonical":["UTC"],"aliases":[]}`
+	valid := `{"version":"2099a","profile":{"source":"s","files":["africa"],"excludedFiles":["backzone"],"zic":"z","notes":"n"},` +
+		`"canonical":["Africa/Abidjan","Asia/Kolkata","UTC"],"aliases":[["Africa/Accra","Africa/Abidjan"],["Asia/Calcutta","Asia/Kolkata"]]}`
 	m, err := parseManifest([]byte(valid))
 	if err != nil {
 		t.Fatalf("parseManifest(valid): %v", err)
 	}
-	if m.Version != "2099a" || len(m.Canonical) != 1 || m.Profile.Source != "s" || m.Profile.Zic != "z" {
-		t.Errorf("parseManifest(valid) = %+v, want version 2099a, one canonical zone, profile intact", m)
+	if m.Version != "2099a" || len(m.Canonical) != 3 || m.Profile.Source != "s" || m.Profile.Zic != "z" {
+		t.Errorf("parseManifest(valid) = %+v, want version 2099a, three canonical zones, profile intact", m)
 	}
 	mutate := func(old, replacement string) string {
 		return strings.Replace(valid, old, replacement, 1)
 	}
 	for name, contents := range map[string]string{
-		"unknown field":       `{"version":"2099a","status":"deferred"}`,
-		"unknown profile":     `{"profile":{"status":"deferred"}}`,
-		"duplicate field":     `{"version":"2099a","version":"2099a"}`,
-		"case-variant field":  `{"Version":"2099a"}`,
-		"case-variant nested": `{"profile":{"Source":"s"}}`,
-		"trailing brace":      `{"version":"2099a"}}`,
-		"trailing value":      `{"version":"2099a"} {"version":"2099a"}`,
-		"alias pair short":    `{"aliases":[["A"]]}`,
-		"alias pair long":     `{"aliases":[["A","B","C"]]}`,
-		"null alias pair":     `{"aliases":[null]}`,
+		"unknown field":       mutate(`"version":"2099a"`, `"version":"2099a","status":"deferred"`),
+		"unknown profile":     mutate(`"source":"s"`, `"source":"s","status":"deferred"`),
+		"duplicate field":     mutate(`"version":"2099a"`, `"version":"2099a","version":"2099a"`),
+		"case-variant field":  mutate(`"version":"2099a"`, `"Version":"2099a"`),
+		"case-variant nested": mutate(`"source":"s"`, `"Source":"s"`),
+		"trailing brace":      valid + `}`,
+		"trailing value":      valid + ` {"version":"2099a"}`,
+		"alias pair short":    mutate(`["Africa/Accra","Africa/Abidjan"]`, `["Africa/Accra"]`),
+		"alias pair long":     mutate(`["Africa/Accra","Africa/Abidjan"]`, `["Africa/Accra","Africa/Abidjan","extra"]`),
+		"null alias pair":     mutate(`["Africa/Accra","Africa/Abidjan"]`, `null`),
 		"top-level null":      `null`,
 		// Semantic cases mutate an otherwise valid manifest, so each
 		// one isolates the guard it pins.
 		"null version":            mutate(`"version":"2099a"`, `"version":null`),
 		"empty version":           mutate(`"version":"2099a"`, `"version":""`),
 		"missing version":         mutate(`"version":"2099a",`, ``),
-		"null canonical":          mutate(`"canonical":["UTC"]`, `"canonical":null`),
-		"empty canonical":         mutate(`"canonical":["UTC"]`, `"canonical":[]`),
-		"missing canonical":       mutate(`"canonical":["UTC"],`, ``),
-		"null canonical element":  mutate(`"canonical":["UTC"]`, `"canonical":[null]`),
-		"empty canonical element": mutate(`"canonical":["UTC"]`, `"canonical":[""]`),
-		"null alias name":         mutate(`"aliases":[]`, `"aliases":[[null,"Africa/Abidjan"]]`),
-		"null alias target":       mutate(`"aliases":[]`, `"aliases":[["Africa/Accra",null]]`),
-		"null alias elements":     mutate(`"aliases":[]`, `"aliases":[[null,null]]`),
-		"empty alias name":        mutate(`"aliases":[]`, `"aliases":[["","Africa/Abidjan"]]`),
-		"empty alias target":      mutate(`"aliases":[]`, `"aliases":[["Africa/Accra",""]]`),
-		"null profile":            mutate(`"profile":{"source":"s","files":[],"excludedFiles":[],"zic":"z","notes":"n"}`, `"profile":null`),
+		"null canonical":          mutate(`"canonical":["Africa/Abidjan","Asia/Kolkata","UTC"]`, `"canonical":null`),
+		"empty canonical":         mutate(`"canonical":["Africa/Abidjan","Asia/Kolkata","UTC"]`, `"canonical":[]`),
+		"missing canonical":       mutate(`"canonical":["Africa/Abidjan","Asia/Kolkata","UTC"],`, ``),
+		"null canonical element":  mutate(`"Asia/Kolkata","UTC"`, `null,"UTC"`),
+		"empty canonical element": mutate(`"Asia/Kolkata","UTC"`, `"","UTC"`),
+		"null alias name":         mutate(`["Africa/Accra","Africa/Abidjan"]`, `[null,"Africa/Abidjan"]`),
+		"null alias target":       mutate(`["Africa/Accra","Africa/Abidjan"]`, `["Africa/Accra",null]`),
+		"null alias elements":     mutate(`["Africa/Accra","Africa/Abidjan"]`, `[null,null]`),
+		"empty alias name":        mutate(`["Africa/Accra","Africa/Abidjan"]`, `["","Africa/Abidjan"]`),
+		"empty alias target":      mutate(`["Africa/Accra","Africa/Abidjan"]`, `["Africa/Accra",""]`),
+		"null profile":            mutate(`"profile":{"source":"s","files":["africa"],"excludedFiles":["backzone"],"zic":"z","notes":"n"}`, `"profile":null`),
 		"null profile source":     mutate(`"source":"s"`, `"source":null`),
 		"empty profile source":    mutate(`"source":"s"`, `"source":""`),
 		"null profile zic":        mutate(`"zic":"z"`, `"zic":null`),
 		"empty profile zic":       mutate(`"zic":"z"`, `"zic":""`),
 		"null profile notes":      mutate(`"notes":"n"`, `"notes":null`),
 		"empty profile notes":     mutate(`"notes":"n"`, `"notes":""`),
-		"null profile file":       mutate(`"files":[]`, `"files":[null]`),
-		"empty profile file":      mutate(`"files":[]`, `"files":[""]`),
-		"null excluded file":      mutate(`"excludedFiles":[]`, `"excludedFiles":[null]`),
-		"empty excluded file":     mutate(`"excludedFiles":[]`, `"excludedFiles":[""]`),
+		"null profile file":       mutate(`"files":["africa"]`, `"files":[null]`),
+		"empty profile file":      mutate(`"files":["africa"]`, `"files":[""]`),
+		"null excluded file":      mutate(`"excludedFiles":["backzone"]`, `"excludedFiles":[null]`),
+		"empty excluded file":     mutate(`"excludedFiles":["backzone"]`, `"excludedFiles":[""]`),
+		"duplicate canonical":     mutate(`"Asia/Kolkata","UTC"`, `"Africa/Abidjan","UTC"`),
+		"unknown alias target":    mutate(`["Africa/Accra","Africa/Abidjan"]`, `["Africa/Accra","Africa/Missing"]`),
+		"alias to alias target":   mutate(`["Africa/Accra","Africa/Abidjan"]`, `["Africa/Accra","Asia/Calcutta"]`),
+		"whitespace alias target": mutate(`["Africa/Accra","Africa/Abidjan"]`, `["Africa/Accra","   "]`),
+		"empty aliases":           mutate(`"aliases":[["Africa/Accra","Africa/Abidjan"],["Asia/Calcutta","Asia/Kolkata"]]`, `"aliases":[]`),
+		"null aliases":            mutate(`"aliases":[["Africa/Accra","Africa/Abidjan"],["Asia/Calcutta","Asia/Kolkata"]]`, `"aliases":null`),
+		"empty files":             mutate(`"files":["africa"]`, `"files":[]`),
+		"null files":              mutate(`"files":["africa"]`, `"files":null`),
+		"empty excluded files":    mutate(`"excludedFiles":["backzone"]`, `"excludedFiles":[]`),
+		"null excluded files":     mutate(`"excludedFiles":["backzone"]`, `"excludedFiles":null`),
 	} {
 		if _, err := parseManifest([]byte(contents)); err == nil {
 			t.Errorf("parseManifest with %s succeeded, want error", name)
