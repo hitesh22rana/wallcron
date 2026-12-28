@@ -2,8 +2,10 @@ package wallcron
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -233,11 +235,61 @@ type timezoneProfile struct {
 // decodeTimezoneManifest decodes the manifest strictly, like the
 // fixtures: unknown, duplicate and case-variant fields and trailing
 // data are errors, so a regenerated manifest cannot silently gain a
-// field this harness ignores.
+// field this harness ignores. Required strings must also be
+// nonempty, matching internal/tzgen parseManifest: JSON null, a
+// missing field and an explicit empty string all decode to "".
+// Keep the two validations in sync.
 func decodeTimezoneManifest(contents []byte) (timezoneManifest, error) {
 	var manifest timezoneManifest
-	err := strictjson.Decode(contents, &manifest)
-	return manifest, err
+	if err := strictjson.Decode(contents, &manifest); err != nil {
+		return timezoneManifest{}, err
+	}
+	if err := validateTimezoneManifest(&manifest); err != nil {
+		return timezoneManifest{}, err
+	}
+	return manifest, nil
+}
+
+func validateTimezoneManifest(manifest *timezoneManifest) error {
+	if manifest.Version == "" {
+		return fmt.Errorf("manifest version is empty")
+	}
+	if len(manifest.Canonical) == 0 {
+		return fmt.Errorf("manifest canonical zones are empty")
+	}
+	for i, name := range manifest.Canonical {
+		if name == "" {
+			return fmt.Errorf("manifest canonical zone %d is empty", i)
+		}
+	}
+	for i, pair := range manifest.Aliases {
+		if pair[0] == "" {
+			return fmt.Errorf("manifest alias %d has an empty name", i)
+		}
+		if pair[1] == "" {
+			return fmt.Errorf("manifest alias %d (%q) has an empty target", i, pair[0])
+		}
+	}
+	for _, field := range []struct{ name, value string }{
+		{"source", manifest.Profile.Source},
+		{"zic", manifest.Profile.Zic},
+		{"notes", manifest.Profile.Notes},
+	} {
+		if field.value == "" {
+			return fmt.Errorf("manifest profile %s is empty", field.name)
+		}
+	}
+	for i, name := range manifest.Profile.Files {
+		if name == "" {
+			return fmt.Errorf("manifest profile file %d is empty", i)
+		}
+	}
+	for i, name := range manifest.Profile.ExcludedFiles {
+		if name == "" {
+			return fmt.Errorf("manifest profile excluded file %d is empty", i)
+		}
+	}
+	return nil
 }
 
 func loadTimezoneManifest(t *testing.T) timezoneManifest {
@@ -255,18 +307,51 @@ func loadTimezoneManifest(t *testing.T) timezoneManifest {
 
 // TestTimezoneManifestStrictDecoding pins the manifest strictness.
 func TestTimezoneManifestStrictDecoding(t *testing.T) {
+	valid := `{"version":"2026f","profile":{"source":"s","files":[],"excludedFiles":[],"zic":"z","notes":"n"},"canonical":["UTC"],"aliases":[]}`
+	if _, err := decodeTimezoneManifest([]byte(valid)); err != nil {
+		t.Fatalf("decodeTimezoneManifest(valid): %v", err)
+	}
+	mutate := func(old, replacement string) string {
+		return strings.Replace(valid, old, replacement, 1)
+	}
 	for name, contents := range map[string]string{
 		"unknown field":       `{"version":"2026f","status":"deferred"}`,
 		"unknown profile":     `{"profile":{"status":"deferred"}}`,
 		"duplicate field":     `{"version":"2026f","version":"2026f"}`,
 		"case-variant field":  `{"Version":"2026f"}`,
-		"case-variant nested": `{"profile":{"Source":"x"}}`,
-		"trailing bracket":    `{"version":"2026f"}]`,
+		"case-variant nested": `{"profile":{"Source":"s"}}`,
+		"trailing brace":      `{"version":"2026f"}}`,
 		"trailing value":      `{"version":"2026f"} {"version":"2026f"}`,
 		"alias pair short":    `{"aliases":[["A"]]}`,
 		"alias pair long":     `{"aliases":[["A","B","C"]]}`,
 		"null alias pair":     `{"aliases":[null]}`,
 		"top-level null":      `null`,
+		// Semantic cases mutate an otherwise valid manifest, so each
+		// one isolates the guard it pins.
+		"null version":            mutate(`"version":"2026f"`, `"version":null`),
+		"empty version":           mutate(`"version":"2026f"`, `"version":""`),
+		"missing version":         mutate(`"version":"2026f",`, ``),
+		"null canonical":          mutate(`"canonical":["UTC"]`, `"canonical":null`),
+		"empty canonical":         mutate(`"canonical":["UTC"]`, `"canonical":[]`),
+		"missing canonical":       mutate(`"canonical":["UTC"],`, ``),
+		"null canonical element":  mutate(`"canonical":["UTC"]`, `"canonical":[null]`),
+		"empty canonical element": mutate(`"canonical":["UTC"]`, `"canonical":[""]`),
+		"null alias name":         mutate(`"aliases":[]`, `"aliases":[[null,"Africa/Abidjan"]]`),
+		"null alias target":       mutate(`"aliases":[]`, `"aliases":[["Africa/Accra",null]]`),
+		"null alias elements":     mutate(`"aliases":[]`, `"aliases":[[null,null]]`),
+		"empty alias name":        mutate(`"aliases":[]`, `"aliases":[["","Africa/Abidjan"]]`),
+		"empty alias target":      mutate(`"aliases":[]`, `"aliases":[["Africa/Accra",""]]`),
+		"null profile":            mutate(`"profile":{"source":"s","files":[],"excludedFiles":[],"zic":"z","notes":"n"}`, `"profile":null`),
+		"null profile source":     mutate(`"source":"s"`, `"source":null`),
+		"empty profile source":    mutate(`"source":"s"`, `"source":""`),
+		"null profile zic":        mutate(`"zic":"z"`, `"zic":null`),
+		"empty profile zic":       mutate(`"zic":"z"`, `"zic":""`),
+		"null profile notes":      mutate(`"notes":"n"`, `"notes":null`),
+		"empty profile notes":     mutate(`"notes":"n"`, `"notes":""`),
+		"null profile file":       mutate(`"files":[]`, `"files":[null]`),
+		"empty profile file":      mutate(`"files":[]`, `"files":[""]`),
+		"null excluded file":      mutate(`"excludedFiles":[]`, `"excludedFiles":[null]`),
+		"empty excluded file":     mutate(`"excludedFiles":[]`, `"excludedFiles":[""]`),
 	} {
 		if _, err := decodeTimezoneManifest([]byte(contents)); err == nil {
 			t.Errorf("decodeTimezoneManifest with %s succeeded, want error", name)

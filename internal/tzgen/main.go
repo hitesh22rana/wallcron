@@ -156,10 +156,62 @@ func run(check, tablesOnly bool, args []string) error {
 // parseManifest decodes the committed manifest strictly: unknown,
 // duplicate and case-variant fields and trailing data are errors, so
 // tables-only regeneration cannot silently ignore a manifest field.
+// Required strings must also be nonempty: JSON null, a missing field
+// and an explicit empty string all decode to "", which would
+// otherwise render or bless an invalid catalog instead of failing
+// here. The root test harness mirrors this validation in
+// decodeTimezoneManifest; keep the two in sync.
 func parseManifest(contents []byte) (manifest, error) {
 	var m manifest
-	err := strictjson.Decode(contents, &m)
-	return m, err
+	if err := strictjson.Decode(contents, &m); err != nil {
+		return manifest{}, err
+	}
+	if err := validateManifest(&m); err != nil {
+		return manifest{}, err
+	}
+	return m, nil
+}
+
+func validateManifest(m *manifest) error {
+	if m.Version == "" {
+		return fmt.Errorf("manifest version is empty")
+	}
+	if len(m.Canonical) == 0 {
+		return fmt.Errorf("manifest canonical zones are empty")
+	}
+	for i, name := range m.Canonical {
+		if name == "" {
+			return fmt.Errorf("manifest canonical zone %d is empty", i)
+		}
+	}
+	for i, pair := range m.Aliases {
+		if pair[0] == "" {
+			return fmt.Errorf("manifest alias %d has an empty name", i)
+		}
+		if pair[1] == "" {
+			return fmt.Errorf("manifest alias %d (%q) has an empty target", i, pair[0])
+		}
+	}
+	for _, field := range []struct{ name, value string }{
+		{"source", m.Profile.Source},
+		{"zic", m.Profile.Zic},
+		{"notes", m.Profile.Notes},
+	} {
+		if field.value == "" {
+			return fmt.Errorf("manifest profile %s is empty", field.name)
+		}
+	}
+	for i, name := range m.Profile.Files {
+		if name == "" {
+			return fmt.Errorf("manifest profile file %d is empty", i)
+		}
+	}
+	for i, name := range m.Profile.ExcludedFiles {
+		if name == "" {
+			return fmt.Errorf("manifest profile excluded file %d is empty", i)
+		}
+	}
+	return nil
 }
 
 // repoRoot finds the module root by walking up from the working

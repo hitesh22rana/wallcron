@@ -117,6 +117,9 @@ func TestParseManifestStrictDecoding(t *testing.T) {
 	if m.Version != "2099a" || len(m.Canonical) != 1 || m.Profile.Source != "s" || m.Profile.Zic != "z" {
 		t.Errorf("parseManifest(valid) = %+v, want version 2099a, one canonical zone, profile intact", m)
 	}
+	mutate := func(old, replacement string) string {
+		return strings.Replace(valid, old, replacement, 1)
+	}
 	for name, contents := range map[string]string{
 		"unknown field":       `{"version":"2099a","status":"deferred"}`,
 		"unknown profile":     `{"profile":{"status":"deferred"}}`,
@@ -129,6 +132,32 @@ func TestParseManifestStrictDecoding(t *testing.T) {
 		"alias pair long":     `{"aliases":[["A","B","C"]]}`,
 		"null alias pair":     `{"aliases":[null]}`,
 		"top-level null":      `null`,
+		// Semantic cases mutate an otherwise valid manifest, so each
+		// one isolates the guard it pins.
+		"null version":            mutate(`"version":"2099a"`, `"version":null`),
+		"empty version":           mutate(`"version":"2099a"`, `"version":""`),
+		"missing version":         mutate(`"version":"2099a",`, ``),
+		"null canonical":          mutate(`"canonical":["UTC"]`, `"canonical":null`),
+		"empty canonical":         mutate(`"canonical":["UTC"]`, `"canonical":[]`),
+		"missing canonical":       mutate(`"canonical":["UTC"],`, ``),
+		"null canonical element":  mutate(`"canonical":["UTC"]`, `"canonical":[null]`),
+		"empty canonical element": mutate(`"canonical":["UTC"]`, `"canonical":[""]`),
+		"null alias name":         mutate(`"aliases":[]`, `"aliases":[[null,"Africa/Abidjan"]]`),
+		"null alias target":       mutate(`"aliases":[]`, `"aliases":[["Africa/Accra",null]]`),
+		"null alias elements":     mutate(`"aliases":[]`, `"aliases":[[null,null]]`),
+		"empty alias name":        mutate(`"aliases":[]`, `"aliases":[["","Africa/Abidjan"]]`),
+		"empty alias target":      mutate(`"aliases":[]`, `"aliases":[["Africa/Accra",""]]`),
+		"null profile":            mutate(`"profile":{"source":"s","files":[],"excludedFiles":[],"zic":"z","notes":"n"}`, `"profile":null`),
+		"null profile source":     mutate(`"source":"s"`, `"source":null`),
+		"empty profile source":    mutate(`"source":"s"`, `"source":""`),
+		"null profile zic":        mutate(`"zic":"z"`, `"zic":null`),
+		"empty profile zic":       mutate(`"zic":"z"`, `"zic":""`),
+		"null profile notes":      mutate(`"notes":"n"`, `"notes":null`),
+		"empty profile notes":     mutate(`"notes":"n"`, `"notes":""`),
+		"null profile file":       mutate(`"files":[]`, `"files":[null]`),
+		"empty profile file":      mutate(`"files":[]`, `"files":[""]`),
+		"null excluded file":      mutate(`"excludedFiles":[]`, `"excludedFiles":[null]`),
+		"empty excluded file":     mutate(`"excludedFiles":[]`, `"excludedFiles":[""]`),
 	} {
 		if _, err := parseManifest([]byte(contents)); err == nil {
 			t.Errorf("parseManifest with %s succeeded, want error", name)
