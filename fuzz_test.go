@@ -30,26 +30,32 @@ func FuzzParse(f *testing.F) {
 	seeds := []struct {
 		expression, timezone, otherExpression, otherTimezone string
 		fold, gap                                            int
+		seconds                                              bool
 	}{
-		{"* * * * *", "UTC", "0-59 0-23 * * *", "Etc/UTC", 0, 0},
-		{"30 9 * * MON-FRI", "Asia/Kolkata", "30 9 * * 1-5", "asia/kolkata", 3, 1},
-		{"@daily", "", "0 0 * * *", "UTC", 0, 0},
-		{"*/5,0 1 * * *", "America/New_York", "0,*/5 1 * * *", "America/New_York", 2, 2},
-		{"0 0 30 2 *", "UTC", "* * 31 4 *", "UTC", 1, 1},
-		{"* 2 1-7 10 */7", "Australia/Sydney", "0 0 31 4 *", "Australia/Sydney", 0, 1},
-		{"0 0 29 2 */7", "Europe/Paris", "0 0 29 2 0", "Europe/Berlin", 3, 2},
-		{"not a cron expression", "Mars/Olympus", "@DAILY", "Local", 9, -1},
-		{"", "", "@every 1h", "Local", 0, 0},
-		{"0 0 * * 7", "us/eastern", "0 0 * * SUN", "America/New_York", 2, 0},
+		{"* * * * *", "UTC", "0-59 0-23 * * *", "Etc/UTC", 0, 0, false},
+		{"30 9 * * MON-FRI", "Asia/Kolkata", "30 9 * * 1-5", "asia/kolkata", 3, 1, false},
+		{"@daily", "", "0 0 * * *", "UTC", 0, 0, false},
+		{"*/5,0 1 * * *", "America/New_York", "0,*/5 1 * * *", "America/New_York", 2, 2, false},
+		{"0 0 30 2 *", "UTC", "* * 31 4 *", "UTC", 1, 1, false},
+		{"* 2 1-7 10 */7", "Australia/Sydney", "0 0 31 4 *", "Australia/Sydney", 0, 1, false},
+		{"0 0 29 2 */7", "Europe/Paris", "0 0 29 2 0", "Europe/Berlin", 3, 2, false},
+		{"not a cron expression", "Mars/Olympus", "@DAILY", "Local", 9, -1, false},
+		{"", "", "@every 1h", "Local", 0, 0, false},
+		{"0 0 * * 7", "us/eastern", "0 0 * * SUN", "America/New_York", 2, 0, false},
+		{"15 30 9 * * *", "America/New_York", "0 30 9 * * *", "America/New_York", 0, 1, true},
+		{"*/20 * 1 * * *", "America/New_York", "0,20,40 * 1 * * *", "America/New_York", 3, 2, true},
+		{"@daily", "UTC", "0 0 0 * * *", "UTC", 0, 0, true},
+		{"15 30 9 * * *", "UTC", "30 9 * * *", "UTC", 0, 0, false},
 	}
 	for _, seed := range seeds {
-		f.Add(seed.expression, seed.timezone, seed.otherExpression, seed.otherTimezone, seed.fold, seed.gap)
+		f.Add(seed.expression, seed.timezone, seed.otherExpression, seed.otherTimezone, seed.fold, seed.gap, seed.seconds)
 	}
 	anchor := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
-	f.Fuzz(func(t *testing.T, expression, timezone, otherExpression, otherTimezone string, fold, gap int) {
+	f.Fuzz(func(t *testing.T, expression, timezone, otherExpression, otherTimezone string, fold, gap int, seconds bool) {
 		options := wallcron.Options{
-			Fold: wallcron.FoldPolicy(((fold % 4) + 4) % 4),
-			Gap:  wallcron.GapPolicy(((gap % 3) + 3) % 3),
+			Fold:    wallcron.FoldPolicy(((fold % 4) + 4) % 4),
+			Gap:     wallcron.GapPolicy(((gap % 3) + 3) % 3),
+			Seconds: seconds,
 		}
 		schedule, err := wallcron.ParseWithOptions(expression, timezone, options)
 		canonical, canonicalErr := wallcron.CanonicalWithOptions(expression, timezone, options)
@@ -95,6 +101,10 @@ func FuzzParse(f *testing.F) {
 				loaded.Options() != schedule.Options() || loaded.String() != schedule.String() {
 				t.Fatalf("serialization round trip changed schedule: %v vs %v", loaded, schedule)
 			}
+		}
+		if (schedule.Fields().Seconds == nil) == schedule.Options().Seconds {
+			t.Fatalf("Fields().Seconds = %v for Options %+v, want nil exactly without Seconds",
+				schedule.Fields().Seconds, schedule.Options())
 		}
 		if !schedule.Equal(schedule) { //nolint:gocritic // reflexivity property
 			t.Fatalf("Equal is not reflexive for %q", schedule.Canonical())

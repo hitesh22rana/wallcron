@@ -1,8 +1,10 @@
 # wallcron
 
-A five-field cron parser and occurrence engine for Go: deterministic
+A five-field cron parser and occurrence engine for Go, with an opt-in
+leading seconds field: deterministic
 `Parse`, anchored occurrence validation, a versioned canonical identity
-(`wc1:`), and a catalog-authoritative timezone namespace. Parser and
+(`wc1:`), field introspection (`Fields`), and a catalog-authoritative
+timezone namespace. Parser and
 occurrence engine only: no runner, no storage engine, no job execution.
 Module `github.com/hitesh22rana/wallcron`, Go 1.23 floor, standard
 library only in the core package.
@@ -19,8 +21,27 @@ with code, fixtures and corpus:
   are three-letter abbreviations in any case.
 - Day rule: either day field starred means AND (stepped sets still
   restrict); both restricted means OR.
-- Default gap/fold policy: gap wall times do not occur; star minute
-  or hour means both fold instants, both fixed means first only.
+- Default gap/fold policy: gap wall times do not occur; star second,
+  minute or hour means both fold instants, all fixed means first only
+  (a five-field second is fixed at zero).
+- Seconds field is opt-in only: `Options.Seconds` through
+  `ParseWithOptions` accepts six fields (second first) or a descriptor
+  at second zero; `Parse` and `ParseWithOptions` without `Seconds`
+  reject six fields, and `Seconds` rejects five. The seconds set
+  joins canonical identity only when not exactly `{0}`, so five-field
+  and second-zero `wc1` strings are unchanged; the second star bit
+  acts through the effective fold token. Seconds round-trips through
+  serialization (`"seconds":true` / ` seconds=true`, explicit false
+  loads as five-field); an unmarked six-field expression is rejected
+  on load. Dense every-second search starts near the anchor per
+  source interval, including across folds and gaps: a source whose
+  interval holds no combination (a gap-shift source over an hour
+  the schedule never fires in) is dead and must not pull the scan
+  bound back. Do not regress it to a whole-date or gap-window scan.
+- `Fields()` is a snapshot: sorted canonical value sets (day-of-week
+  7 as 0, descriptors expanded), `Seconds` nil without the opt-in,
+  semantic star bits only (second/minute/hour/day fields; no month
+  star), fresh copies per call.
   `ParseWithOptions` overrides per schedule: `FoldFirst`, `FoldSecond`
   or `FoldBoth`, and `GapShiftForward`/`GapShiftBackward` move a gap
   wall time by the length of the gap. Policies join canonical identity
@@ -31,7 +52,8 @@ with code, fixtures and corpus:
   UTC, distinct in Asia/Kolkata and America/New_York; every policy
   normalizes away in UTC).
 - Calendar-impossible predicates collapse to one empty form per
-  canonical timezone regardless of minute, hour, fold and gap policy.
+  canonical timezone regardless of second, minute, hour, fold and gap
+  policy.
   All-gap satisfiable predicates are retained and stay distinct.
 - Horizon is 146097 days (400 Gregorian years) of wall dates.
   `ErrNoOccurrence` means none found within the horizon under runtime
@@ -52,8 +74,9 @@ with code, fixtures and corpus:
 - `Prev` mirrors `Next` strictly before its anchor, examining one
   later wall date first (fixed schedules too: first-fold occurrences
   can belong to it).
-- `Matches` aligns by local wall time, not UTC: local second and
-  nanosecond must be zero (gap-shifted occurrences are the exception),
+- `Matches` aligns by local wall time, not UTC: local second must be
+  in the seconds field (zero five-field) and nanosecond zero
+  (gap-shifted occurrences are the exception),
   repeated wall times match the instants the fold policy selects, a
   gap-shifted occurrence matches at its shifted instant (candidate
   wall times derived from the instant and the neighboring segment

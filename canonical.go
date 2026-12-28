@@ -35,8 +35,8 @@ import (
 //
 // Calendar-impossible schedules are the one collapse across time fields:
 // a day predicate matching no date reduces to a single empty form per
-// canonical timezone, regardless of minute, hour, fold mode and gap
-// policy, so
+// canonical timezone, regardless of second, minute, hour, fold mode
+// and gap policy, so
 // February 30 and April 31 compare equal in the same timezone.
 //
 // Stability: the wc1 encoding and normalization are stable; a future
@@ -62,7 +62,8 @@ func Canonical(expression, timezone string) (string, error) {
 }
 
 // CanonicalWithOptions is Canonical with explicit fold and gap
-// policies: the effective policies join the identity, so schedules
+// policies and the optional seconds field: the effective policies
+// and the seconds value set join the identity, so schedules
 // whose firing differs only in how they treat a fold or a gap compare
 // distinct outside UTC, while a policy that fires like the default
 // shares the default identity.
@@ -72,7 +73,7 @@ func CanonicalWithOptions(expression, timezone string, options Options) (string,
 	if err := options.validate(); err != nil {
 		return "", err
 	}
-	_, parsed, err := parseExpression(expression)
+	_, parsed, err := parseExpression(expression, options.Seconds)
 	if err != nil {
 		return "", err
 	}
@@ -94,7 +95,8 @@ func canonicalString(fields []parsedField, timezone string, options Options) str
 var maxDayOfMonth = []int{31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31}
 
 // canonicalExpression renders the schedule's wall-clock predicate,
-// effective fold mode and gap policy in a normalized form: minute, hour and month as
+// effective fold mode and gap policy in a normalized form: second
+// (only when not exactly {0}), minute, hour and month as
 // sorted value sets (so respellings such as @daily vs "0 0 * * *", MON
 // vs 1, SUN vs 7, leading zeros and reordered lists compare equal), a
 // trailing fold-mode token (plus a gap token for a shift policy), and
@@ -105,7 +107,7 @@ var maxDayOfMonth = []int{31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31}
 // wall time while "0 0-23 * * *" fires only at the first, and
 // "*/1 0 * * *" likewise differs from "0-59 0 * * *", so the token
 // separates them. Only the combined mode matters, because whether
-// the minute field, the hour field or both carry the star bit alone
+// any of the second, minute or hour fields carries the star bit alone
 // decides both-folds versus first-fold firing; which field
 // carries it does not change the instants when the value sets agree.
 // UTC is the exception: it never folds, so the token is normalized
@@ -220,18 +222,29 @@ func coversMonths(days, months []int) bool {
 	return len(days) >= last && slices.Equal(days[:last], fullDayOfMonth[:last])
 }
 
-// renderCanonical renders the minute/hour value sets, the normalized
-// day predicate with representative star flags, the effective fold
-// mode, and the gap token for a shift policy.
+// renderCanonical renders the second/minute/hour value sets, the
+// normalized day predicate with representative star flags, the
+// effective fold mode, and the gap token for a shift policy. The
+// seconds set renders only when it is not exactly {0}: a schedule
+// firing at second zero of its minutes, five-field or six-field,
+// keeps the exact wc1 string five-field schedules have always had,
+// and a seconds set beyond {0} cannot collide with one, since it
+// adds a leading part no five-field form has. The second star bit
+// needs no part of its own: it matters only through the effective
+// fold mode, which the fold token already records.
 func renderCanonical(fields []parsedField, timezone string, options Options, days []int, daysStar bool, months, weekdays []int, weekdaysStar bool) string {
-	parts := []string{
+	parts := []string{}
+	if seconds := fields[secondField].values; len(seconds) != 1 || seconds[0] != 0 {
+		parts = append(parts, joinValues(seconds))
+	}
+	parts = append(parts,
 		joinValues(fields[minuteField].values),
 		joinValues(fields[hourField].values),
-		joinValues(days) + starSuffix(daysStar),
+		joinValues(days)+starSuffix(daysStar),
 		joinValues(months),
-		joinValues(weekdays) + starSuffix(weekdaysStar),
+		joinValues(weekdays)+starSuffix(weekdaysStar),
 		foldMode(fields, timezone, options),
-	}
+	)
 	if token := gapMode(timezone, options); token != "" {
 		parts = append(parts, token)
 	}
@@ -260,8 +273,8 @@ func gapMode(timezone string, options Options) string {
 
 // foldMode names the schedule's effective fall-back behavior: the
 // explicit fold policy when one is set, otherwise both instants of an
-// ambiguous wall time when the minute or hour field carries the star
-// bit and the first instant only when both are fixed. In UTC there is no
+// ambiguous wall time when the second, minute or hour field carries
+// the star bit and the first instant only when all three are fixed. In UTC there is no
 // fold to behave in, so both spellings normalize to the same token and
 // compare equal; every other timezone keeps the distinction, even one
 // that currently observes no daylight saving.
@@ -282,7 +295,7 @@ func foldMode(fields []parsedField, timezone string, options Options) string {
 // firesBothFolds reports whether the default fold policy fires at both
 // instants of an ambiguous wall time for these fields; see foldMode.
 func firesBothFolds(fields []parsedField) bool {
-	return fields[minuteField].star || fields[hourField].star
+	return fields[secondField].star || fields[minuteField].star || fields[hourField].star
 }
 
 func starSuffix(star bool) string {

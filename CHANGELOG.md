@@ -18,6 +18,15 @@ catalog versions are listed explicitly.
   serialization as expression plus timezone plus non-default policies
   (JSON object or `<expression> @ <timezone>` text), strict in
   structure and loading through `ParseWithOptions`.
+- Field introspection: `Fields()` returns sorted canonical value
+  sets and the semantic star bits as fresh copies; `Seconds` is nil
+  for a five-field schedule.
+- Opt-in seconds field: `Options.Seconds` through `ParseWithOptions`
+  accepts a leading seconds field (descriptors fire at second zero);
+  `Parse` stays five-field. Occurrences, `Matches`, iteration,
+  canonical identity (seconds set only when not exactly `{0}`, so
+  existing `wc1` strings are unchanged) and serialization
+  (`"seconds":true` / ` seconds=true`) all carry it.
 - Fold and gap policy options: `ParseWithOptions` with `Options`,
   `FoldPolicy` (`FoldDefault`, `FoldFirst`, `FoldSecond`, `FoldBoth`)
   and `GapPolicy` (`GapSkip`, `GapShiftForward`, `GapShiftBackward`),

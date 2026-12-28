@@ -1,9 +1,11 @@
 package wallcron_test
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -21,8 +23,65 @@ type semanticsFile struct {
 }
 
 type scheduleRef struct {
-	Expression string `json:"expression"`
-	Timezone   string `json:"timezone"`
+	Expression string      `json:"expression"`
+	Timezone   string      `json:"timezone"`
+	Options    *optionsRef `json:"options"`
+}
+
+// optionsRef is the fixture spelling of wallcron.Options: policy
+// names as FoldPolicy.String and GapPolicy.String render them.
+type optionsRef struct {
+	Fold    string `json:"fold"`
+	Gap     string `json:"gap"`
+	Seconds bool   `json:"seconds"`
+}
+
+func (r *optionsRef) options(t *testing.T) wallcron.Options {
+	t.Helper()
+	if r == nil {
+		return wallcron.Options{}
+	}
+	var options wallcron.Options
+	switch r.Fold {
+	case "", "default":
+		options.Fold = wallcron.FoldDefault
+	case "first":
+		options.Fold = wallcron.FoldFirst
+	case "second":
+		options.Fold = wallcron.FoldSecond
+	case "both":
+		options.Fold = wallcron.FoldBoth
+	default:
+		t.Fatalf("unknown fold policy %q in fixture", r.Fold)
+	}
+	switch r.Gap {
+	case "", "skip":
+		options.Gap = wallcron.GapSkip
+	case "shift-forward":
+		options.Gap = wallcron.GapShiftForward
+	case "shift-backward":
+		options.Gap = wallcron.GapShiftBackward
+	default:
+		t.Fatalf("unknown gap policy %q in fixture", r.Gap)
+	}
+	options.Seconds = r.Seconds
+	return options
+}
+
+// fieldsRef is the fixture spelling of wallcron.Fields. Seconds is
+// null for a five-field schedule.
+type fieldsRef struct {
+	Seconds        []int `json:"seconds"`
+	Minutes        []int `json:"minutes"`
+	Hours          []int `json:"hours"`
+	DaysOfMonth    []int `json:"daysOfMonth"`
+	Months         []int `json:"months"`
+	DaysOfWeek     []int `json:"daysOfWeek"`
+	SecondStar     bool  `json:"secondStar"`
+	MinuteStar     bool  `json:"minuteStar"`
+	HourStar       bool  `json:"hourStar"`
+	DayOfMonthStar bool  `json:"dayOfMonthStar"`
+	DayOfWeekStar  bool  `json:"dayOfWeekStar"`
 }
 
 type semanticsCase struct {
@@ -37,6 +96,10 @@ type semanticsCase struct {
 	Error          string       `json:"error"`
 	WantExpression string       `json:"wantExpression"`
 	WantTimezone   string       `json:"wantTimezone"`
+	Options        *optionsRef  `json:"options"`
+	WantFields     *fieldsRef   `json:"wantFields"`
+	WantJSON       string       `json:"wantJSON"`
+	WantText       string       `json:"wantText"`
 	A              *scheduleRef `json:"a"`
 	B              *scheduleRef `json:"b"`
 }
@@ -195,7 +258,8 @@ func runSemanticsCase(t *testing.T, tc *semanticsCase) {
 	}
 	switch tc.Kind {
 	case "next":
-		got, err := wallcron.NextAfter(tc.Expression, tc.Timezone, parseTime(tc.After))
+		got, err := wallcron.NextAfterWithOptions(tc.Expression, tc.Timezone,
+			tc.Options.options(t), parseTime(tc.After))
 		if err != nil {
 			t.Fatalf("NextAfter: %v", err)
 		}
@@ -203,7 +267,7 @@ func runSemanticsCase(t *testing.T, tc *semanticsCase) {
 			t.Errorf("next = %s, want %s", got.Format(time.RFC3339), tc.Want)
 		}
 	case "noOccurrence":
-		schedule, err := wallcron.Parse(tc.Expression, tc.Timezone)
+		schedule, err := wallcron.ParseWithOptions(tc.Expression, tc.Timezone, tc.Options.options(t))
 		if err != nil {
 			t.Fatalf("Parse: %v, want success (Parse does not check occurrence)", err)
 		}
@@ -214,18 +278,29 @@ func runSemanticsCase(t *testing.T, tc *semanticsCase) {
 		// The fixture pins the Prev contract,
 		// including the midnight-fold case where the previous
 		// occurrence sits on a later local date than the anchor; the
-		// expected value is verified against the library and an
-		// independent instant-scan oracle so the fixture is proven.
-		got, err := wallcron.PrevBefore(tc.Expression, tc.Timezone, parseTime(tc.Before))
+		// expected value is verified against the library and, for
+		// default five-field cases, an independent instant-scan
+		// oracle so the fixture is proven.
+		got, err := wallcron.PrevBeforeWithOptions(tc.Expression, tc.Timezone,
+			tc.Options.options(t), parseTime(tc.Before))
 		if err != nil {
 			t.Fatalf("PrevBefore: %v", err)
 		}
-		oracle := oraclePrev(t, tc.Expression, tc.Timezone, parseTime(tc.Before))
-		if want := parseTime(tc.Want); !got.Equal(want) || !oracle.Equal(want) {
-			t.Errorf("prev = %s, oracle = %s, fixture want %s", got.Format(time.RFC3339), oracle.Format(time.RFC3339), tc.Want)
+		want := parseTime(tc.Want)
+		if !got.Equal(want) {
+			t.Errorf("prev = %s, fixture want %s", got.Format(time.RFC3339), tc.Want)
+		}
+		// The instant-scan oracle covers five-field default
+		// schedules only; a case with non-default options rests on
+		// the hand-authored expectation. An explicitly default
+		// options object still gets the oracle.
+		if tc.Options.options(t) == (wallcron.Options{}) {
+			if oracle := oraclePrev(t, tc.Expression, tc.Timezone, parseTime(tc.Before)); !oracle.Equal(want) {
+				t.Errorf("oracle = %s, fixture want %s", oracle.Format(time.RFC3339), tc.Want)
+			}
 		}
 	case "canonical":
-		got, err := wallcron.Canonical(tc.Expression, tc.Timezone)
+		got, err := wallcron.CanonicalWithOptions(tc.Expression, tc.Timezone, tc.Options.options(t))
 		if err != nil {
 			t.Fatalf("Canonical: %v", err)
 		}
@@ -233,11 +308,11 @@ func runSemanticsCase(t *testing.T, tc *semanticsCase) {
 			t.Errorf("canonical = %q, want %q", got, tc.Want)
 		}
 	case "canonicalEqual", "canonicalDistinct":
-		a, err := wallcron.Parse(tc.A.Expression, tc.A.Timezone)
+		a, err := wallcron.ParseWithOptions(tc.A.Expression, tc.A.Timezone, tc.A.Options.options(t))
 		if err != nil {
 			t.Fatalf("Parse a: %v", err)
 		}
-		b, err := wallcron.Parse(tc.B.Expression, tc.B.Timezone)
+		b, err := wallcron.ParseWithOptions(tc.B.Expression, tc.B.Timezone, tc.B.Options.options(t))
 		if err != nil {
 			t.Fatalf("Parse b: %v", err)
 		}
@@ -262,18 +337,73 @@ func runSemanticsCase(t *testing.T, tc *semanticsCase) {
 			t.Errorf("CanonicalTimezone(%q) error = %v, want %s", tc.Input, err, tc.Error)
 		}
 	case "parseError":
-		_, err := wallcron.Parse(tc.Expression, tc.Timezone)
+		_, err := wallcron.ParseWithOptions(tc.Expression, tc.Timezone, tc.Options.options(t))
 		if !errors.Is(err, sentinelByName(t, tc.Error)) {
 			t.Errorf("Parse(%q, %q) error = %v, want %s", tc.Expression, tc.Timezone, err, tc.Error)
 		}
 	case "parse":
-		schedule, err := wallcron.Parse(tc.Expression, tc.Timezone)
+		schedule, err := wallcron.ParseWithOptions(tc.Expression, tc.Timezone, tc.Options.options(t))
 		if err != nil {
 			t.Fatalf("Parse: %v", err)
 		}
 		if schedule.Expression() != tc.WantExpression || schedule.Timezone() != tc.WantTimezone {
 			t.Errorf("Parse = (%q, %q), want (%q, %q)",
 				schedule.Expression(), schedule.Timezone(), tc.WantExpression, tc.WantTimezone)
+		}
+	case "fields":
+		if tc.WantFields == nil {
+			t.Fatal("fields fixture case has no wantFields")
+		}
+		schedule, err := wallcron.ParseWithOptions(tc.Expression, tc.Timezone, tc.Options.options(t))
+		if err != nil {
+			t.Fatalf("ParseWithOptions: %v", err)
+		}
+		got, want := schedule.Fields(), tc.WantFields
+		if (got.Seconds == nil) != (want.Seconds == nil) ||
+			!slices.Equal(got.Seconds, want.Seconds) ||
+			!slices.Equal(got.Minutes, want.Minutes) ||
+			!slices.Equal(got.Hours, want.Hours) ||
+			!slices.Equal(got.DaysOfMonth, want.DaysOfMonth) ||
+			!slices.Equal(got.Months, want.Months) ||
+			!slices.Equal(got.DaysOfWeek, want.DaysOfWeek) ||
+			got.SecondStar != want.SecondStar ||
+			got.MinuteStar != want.MinuteStar ||
+			got.HourStar != want.HourStar ||
+			got.DayOfMonthStar != want.DayOfMonthStar ||
+			got.DayOfWeekStar != want.DayOfWeekStar {
+			t.Errorf("Fields() = %+v, want %+v", got, *want)
+		}
+	case "serialization":
+		schedule, err := wallcron.ParseWithOptions(tc.Expression, tc.Timezone, tc.Options.options(t))
+		if err != nil {
+			t.Fatalf("ParseWithOptions: %v", err)
+		}
+		encoded, err := json.Marshal(schedule)
+		if err != nil {
+			t.Fatalf("MarshalJSON: %v", err)
+		}
+		if string(encoded) != tc.WantJSON {
+			t.Errorf("MarshalJSON = %s, want %s", encoded, tc.WantJSON)
+		}
+		text, err := schedule.MarshalText()
+		if err != nil {
+			t.Fatalf("MarshalText: %v", err)
+		}
+		if string(text) != tc.WantText {
+			t.Errorf("MarshalText = %s, want %s", text, tc.WantText)
+		}
+		var fromJSON, fromText wallcron.Schedule
+		if err := json.Unmarshal(encoded, &fromJSON); err != nil {
+			t.Fatalf("UnmarshalJSON: %v", err)
+		}
+		if err := fromText.UnmarshalText(text); err != nil {
+			t.Fatalf("UnmarshalText: %v", err)
+		}
+		for name, loaded := range map[string]*wallcron.Schedule{"json": &fromJSON, "text": &fromText} {
+			if !loaded.Equal(schedule) || loaded.Options() != schedule.Options() {
+				t.Errorf("%s round-trip = %s options %+v, want %s options %+v",
+					name, loaded, loaded.Options(), schedule, schedule.Options())
+			}
 		}
 	default:
 		t.Fatalf("unknown fixture kind %q", tc.Kind)

@@ -1,5 +1,6 @@
-// Package wallcron parses five-field cron schedules and computes their
-// occurrences in an IANA timezone.
+// Package wallcron parses five-field cron schedules, and six-field
+// schedules with a leading seconds field when explicitly opted in,
+// and computes their occurrences in an IANA timezone.
 //
 // A schedule is a standard five-field cron expression (minute, hour,
 // day-of-month, month, day-of-week) or one of the descriptors @yearly,
@@ -7,8 +8,13 @@
 // (descriptors are lowercase only), evaluated
 // against wall-clock time in an explicit timezone. Lists, ranges, steps
 // and three-letter month/weekday names in any case are supported, as is
-// day-of-week 7 for Sunday.
-// Seconds fields, @every, TZ=/CRON_TZ= prefixes, "?" placeholders and
+// day-of-week 7 for Sunday. A leading seconds field (second, minute,
+// hour, day-of-month, month, day-of-week) is accepted only with
+// Options.Seconds set, through ParseWithOptions: Parse itself stays
+// five-field, so a six-field expression is never silently accepted
+// where a five-field one was meant. Descriptors with Options.Seconds
+// fire at second zero of the descriptor's minute.
+// @every, TZ=/CRON_TZ= prefixes, "?" placeholders and
 // signed numbers are rejected: the timezone is a separate, explicit input.
 //
 // The day rule follows Vixie cron: a day field starting with "*"
@@ -20,10 +26,12 @@
 // are different schedules even though they select the same values.
 //
 // By default, wall-clock times in a daylight-saving gap do not occur,
-// and ambiguous wall-clock times during fall-back depend on the minute
-// and hour fields: when either carries the star bit the schedule occurs
-// at both instants of the repeated wall time; when both are fixed it
-// occurs once, at the first (earlier) instant. ParseWithOptions selects
+// and ambiguous wall-clock times during fall-back depend on the second,
+// minute and hour fields: when any of them carries the star bit the
+// schedule occurs at both instants of the repeated wall time; when all
+// are fixed it occurs once, at the first (earlier) instant. A
+// five-field schedule's second is fixed at zero, so the rule there is
+// the minute and hour fields alone. ParseWithOptions selects
 // explicit fold and gap policies instead (first, second or both fold
 // instants; skip a gap wall time or shift it forward or backward by the
 // length of the gap), and the policies join the canonical identity and
@@ -48,7 +56,8 @@
 // use, and must be constructed with Parse or loaded with
 // UnmarshalJSON or
 // UnmarshalText, or ParseWithOptions for explicit fold and gap
-// policies. The zero value and a nil *Schedule are invalid:
+// policies or a seconds field. Fields exposes the parsed field value
+// sets and the star bits that carry semantics. The zero value and a nil *Schedule are invalid:
 // every method panics on a nil or zero receiver, except the
 // unmarshal methods, which populate a zero receiver. On a valid
 // receiver, Equal(nil) returns false. Do not unmarshal into a
@@ -133,9 +142,13 @@ var weekdayNames = map[string]int{
 	"sun": 0, "mon": 1, "tue": 2, "wed": 3, "thu": 4, "fri": 5, "sat": 6,
 }
 
-// Field indexes, in cron expression order.
+// Field indexes, in six-field cron expression order. A five-field
+// schedule stores a fixed second of zero in secondField, so the
+// occurrence engine has one shape; Options.Seconds records whether
+// the caller opted into the seconds grammar.
 const (
-	minuteField = iota
+	secondField = iota
+	minuteField
 	hourField
 	dayOfMonthField
 	monthField
@@ -143,6 +156,7 @@ const (
 )
 
 var fieldSpecs = []fieldSpec{
+	{name: "seconds", min: 0, max: 59, inputMax: 59},
 	{name: "minute", min: 0, max: 59, inputMax: 59},
 	{name: "hour", min: 0, max: 23, inputMax: 23},
 	{name: "day-of-month", min: 1, max: 31, inputMax: 31},
@@ -213,8 +227,11 @@ func Parse(expression, timezone string) (*Schedule, error) {
 
 // parseExpression validates and expands a cron expression without
 // resolving a timezone, so identity (Canonical) can be computed from
-// the catalog alone, without runtime timezone data.
-func parseExpression(expression string) (string, []parsedField, error) {
+// the catalog alone, without runtime timezone data. With seconds set
+// the expression is six-field (second first) or a descriptor firing
+// at second zero; without it the expression is five-field and the
+// stored second field is fixed at zero.
+func parseExpression(expression string, seconds bool) (string, []parsedField, error) {
 	normalized := strings.Join(strings.Fields(expression), " ")
 	if normalized == "" {
 		return "", nil, fmt.Errorf("%w: cron expression is required", ErrInvalidExpression)
@@ -227,7 +244,7 @@ func parseExpression(expression string) (string, []parsedField, error) {
 		return "", nil, fmt.Errorf("%w: cron expression must not contain a TZ= or CRON_TZ= prefix; use the timezone argument", ErrInvalidExpression)
 	}
 	if strings.HasPrefix(upper, "@EVERY") {
-		return "", nil, fmt.Errorf("%w: @every is not supported; use a five-field cron expression or a descriptor such as @daily", ErrInvalidExpression)
+		return "", nil, fmt.Errorf("%w: @every is not supported; use a five-field cron expression, a six-field one with Options.Seconds, or a descriptor such as @daily", ErrInvalidExpression)
 	}
 
 	expanded := normalized
@@ -237,20 +254,45 @@ func parseExpression(expression string) (string, []parsedField, error) {
 			return "", nil, fmt.Errorf("%w: invalid cron expression %q: unrecognized descriptor", ErrInvalidExpression, normalized)
 		}
 		expanded = descriptor
+		if seconds {
+			expanded = "0 " + expanded
+		}
 	}
 	fields := strings.Fields(expanded)
-	if len(fields) != len(fieldSpecs) {
-		return "", nil, fmt.Errorf("%w: cron expression must have exactly five fields (minute hour day-of-month month day-of-week)", ErrInvalidExpression)
+	want := len(fieldSpecs)
+	if !seconds {
+		want--
 	}
-	parsed := make([]parsedField, len(fields))
+	if len(fields) != want {
+		return "", nil, fieldCountError(len(fields), seconds)
+	}
+	parsed := make([]parsedField, len(fieldSpecs))
+	parsed[secondField] = parsedField{values: []int{0}, mask: 1}
 	for i, field := range fields {
-		fieldValues, err := parseField(field, fieldSpecs[i])
+		specIndex := i
+		if !seconds {
+			specIndex++
+		}
+		fieldValues, err := parseField(field, fieldSpecs[specIndex])
 		if err != nil {
 			return "", nil, fmt.Errorf("%w: invalid cron expression %q: %v", ErrInvalidExpression, normalized, err) //nolint:errorlint // exactly one sentinel is the contract
 		}
-		parsed[i] = fieldValues
+		parsed[specIndex] = fieldValues
 	}
 	return normalized, parsed, nil
+}
+
+// fieldCountError reports a wrong field count, hinting at
+// Options.Seconds only when a six-field expression arrived without
+// it, not when fields are simply missing.
+func fieldCountError(count int, seconds bool) error {
+	if seconds {
+		return fmt.Errorf("%w: cron expression with Options.Seconds must have exactly six fields (second minute hour day-of-month month day-of-week)", ErrInvalidExpression)
+	}
+	if count == len(fieldSpecs) {
+		return fmt.Errorf("%w: cron expression must have exactly five fields (minute hour day-of-month month day-of-week); a seconds field needs Options.Seconds", ErrInvalidExpression)
+	}
+	return fmt.Errorf("%w: cron expression must have exactly five fields (minute hour day-of-month month day-of-week)", ErrInvalidExpression)
 }
 
 // ValidateAt reports ErrNoOccurrence if the schedule has no occurrence
@@ -333,16 +375,18 @@ func (s *Schedule) Location() *time.Location {
 
 // String returns "<expression> @ <timezone>", the same form
 // MarshalText produces, for diagnostics and text storage. A schedule
-// with non-default fold or gap policies appends them, for example
-// "30 2 * * * @ America/New_York fold=second gap=shift-forward".
+// with non-default fold or gap policies or a seconds field appends
+// them, for example
+// "30 2 * * * @ America/New_York fold=second gap=shift-forward" or
+// "15 30 2 * * * @ America/New_York seconds=true".
 func (s *Schedule) String() string {
 	s.mustValid()
 	return s.expression + " @ " + s.timezone + s.options.textSuffix()
 }
 
 // Equal reports whether two schedules have the same canonical form:
-// the same reduced calendar predicate, canonical timezone name, fold
-// mode and gap policy. Equal schedules occur identically under the same runtime
+// the same reduced calendar predicate, seconds value set, canonical
+// timezone name, fold mode and gap policy. Equal schedules occur identically under the same runtime
 // timezone rules; the converse is false (see Canonical). Equal(nil)
 // returns false; a zero other panics, as does a nil or zero receiver.
 func (s *Schedule) Equal(other *Schedule) bool {
