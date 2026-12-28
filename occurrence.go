@@ -180,12 +180,9 @@ func (s *Schedule) nextOnDay(year int, month time.Month, day int, after time.Tim
 	for _, hour := range s.fields[hourField].values {
 		for _, minute := range s.fields[minuteField].values {
 			wall := dayStart.Add(time.Duration(hour)*time.Hour + time.Duration(minute)*time.Minute)
-			for i, segment := range segments {
-				candidate := wall.Add(-time.Duration(segment.offset) * time.Second)
-				if i > 0 && candidate.Before(segment.start) {
-					continue
-				}
-				if i+1 < len(segments) && !candidate.Before(segments[i+1].start) {
+			for i := range segments {
+				candidate, ok := segmentCandidate(wall, segments, i)
+				if !ok {
 					continue
 				}
 				if isOccurrenceCandidate(candidate, after, best, found) {
@@ -263,4 +260,74 @@ func dayOffsetSegments(dayStart time.Time, location *time.Location) []offsetSegm
 		cursor = zoneEnd
 	}
 	return segments
+}
+
+// Matches reports whether instant is an occurrence of the schedule.
+// Alignment is by local wall time: the instant's local second and
+// nanosecond must be zero, so a historical offset with seconds (for
+// example midnight in Europe/Paris in 1890, 23:50:39Z) still matches.
+// A repeated wall time matches at both instants when the minute or
+// hour field carries the star bit, and only at its first instant when
+// both are fixed, exactly as Next enumerates occurrences. The reserved
+// zero instant never matches.
+func (s *Schedule) Matches(instant time.Time) bool {
+	s.mustValid()
+	if instant.IsZero() {
+		return false
+	}
+	local := instant.In(s.location)
+	if local.Second() != 0 || local.Nanosecond() != 0 {
+		return false
+	}
+	if s.fields[minuteField].mask&(1<<uint(local.Minute())) == 0 ||
+		s.fields[hourField].mask&(1<<uint(local.Hour())) == 0 ||
+		s.fields[monthField].mask&(1<<uint(local.Month())) == 0 ||
+		!s.matchesDay(local.Day(), int(local.Weekday())) {
+		return false
+	}
+	if s.bothFolds() {
+		return true
+	}
+	// Fixed fields fire only at the first instant of a repeated wall
+	// time, so the instant must be the earliest candidate for its wall
+	// time under the date's offset segments (the same candidate rule
+	// nextOnDay applies).
+	return s.firstWallCandidate(local).Equal(instant)
+}
+
+// firstWallCandidate returns the earliest instant with the given local
+// wall time (minute precision) in the schedule's timezone.
+func (s *Schedule) firstWallCandidate(local time.Time) time.Time {
+	year, month, day := local.Date()
+	dayStart := time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
+	wall := dayStart.Add(time.Duration(local.Hour())*time.Hour + time.Duration(local.Minute())*time.Minute)
+	segments := dayOffsetSegments(dayStart, s.location)
+	// Valid candidates lie in disjoint chronological segment
+	// intervals, so they ascend in segment order and the first valid
+	// candidate is the earliest.
+	var first time.Time
+	for i := range segments {
+		if candidate, ok := segmentCandidate(wall, segments, i); ok {
+			first = candidate
+			break
+		}
+	}
+	return first
+}
+
+// segmentCandidate maps a wall time under segments[i]'s offset and
+// reports whether that instant actually occurs in the segment: a wall
+// time in a spring-forward gap (or on a skipped day) yields no
+// candidate, and an ambiguous fall-back wall time yields one per
+// segment. The first segment extends before the probe window and the
+// last indefinitely.
+func segmentCandidate(wall time.Time, segments []offsetSegment, i int) (time.Time, bool) {
+	candidate := wall.Add(-time.Duration(segments[i].offset) * time.Second)
+	if i > 0 && candidate.Before(segments[i].start) {
+		return time.Time{}, false
+	}
+	if i+1 < len(segments) && !candidate.Before(segments[i+1].start) {
+		return time.Time{}, false
+	}
+	return candidate, true
 }
