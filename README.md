@@ -4,7 +4,7 @@
 
 A five-field cron parser and occurrence engine for Go, evaluated against
 wall-clock time in an explicit IANA timezone. Parser and occurrence
-engine only: no runner, no job execution, no storage.
+engine only: no runner, no job execution, no storage engine.
 
 ```go
 schedule, err := wallcron.Parse("30 9 * * MON-FRI", "Asia/Kolkata")
@@ -39,6 +39,7 @@ var ErrInvalidExpression   // grammar, values, steps, length limit
 var ErrInvalidTimezone     // name outside the catalog, host names
 var ErrTimezoneUnavailable // catalog name, runtime data cannot load it
 var ErrNoOccurrence        // none within the search horizon
+var ErrInvalidSchedule     // malformed serialized JSON/text structure
 
 func Parse(expression, timezone string) (*Schedule, error)
 func (s *Schedule) ValidateAt(after time.Time) error
@@ -59,12 +60,18 @@ func (s *Schedule) Equal(other *Schedule) bool
 func CanonicalTimezone(timezone string) (string, error)
 func Timezones() []string
 func TimezoneCatalogVersion() string
+func (s Schedule) MarshalJSON() ([]byte, error)
+func (s *Schedule) UnmarshalJSON(data []byte) error
+func (s Schedule) MarshalText() ([]byte, error)
+func (s *Schedule) UnmarshalText(text []byte) error
 ```
 
 Every error wraps exactly one sentinel, with a specific message.
-`Schedule` is opaque, immutable and safe for concurrent use; the zero value and a nil
-`*Schedule` are invalid and every method panics on a nil or zero
-receiver. On a valid receiver, `Equal(nil)` returns false. `Next` has
+`Schedule` is opaque, immutable after construction and safe for
+concurrent use (do not unmarshal into one concurrently with using
+it); the zero value and a nil `*Schedule` are invalid and every method panics on a nil or zero
+receiver, except `UnmarshalJSON` and `UnmarshalText`, which populate
+a zero receiver. On a valid receiver, `Equal(nil)` returns false. `Next` has
 the same shape as robfig/cron's `Schedule` interface (`Next(time.Time) time.Time`). No gocron
 compatibility is claimed.
 
@@ -102,12 +109,40 @@ occurrence on demand, and stops searching when the range breaks, so
 a wide window costs only what is consumed plus at most one lookahead
 search past the end (none when the exact end is yielded). It can be
 ranged over again, each range starting fresh. A nil or zero
-receiver panics at call time for both, like every method.
+receiver panics at call time for both, like every method except
+the unmarshal methods.
 
-Store `Expression()` and `Timezone()` and re-`Parse` on load. The
-canonical form is an identity key, not a storage format, and canonical
-strings are not parseable. Package-level `Canonical` computes identity
-from the expression and the catalog only, without loading runtime
+A `Schedule` marshals as its expression and timezone, never as the
+canonical form: JSON `{"expression":"30 9 * * MON-FRI","timezone":"Asia/Kolkata"}`
+or text `30 9 * * MON-FRI @ Asia/Kolkata` (the `String` form). The
+marshal methods have value receivers, so a schedule stored by value
+in a struct or map marshals the same as a pointer, a nil `*Schedule`
+is JSON `null`, and a zero `Schedule` panics. Loading is strict
+about structure (exactly the two JSON fields, each once, spelled
+exactly, string values, nothing trailing; the exact ` @ ` text
+separator) and reports structural problems as `ErrInvalidSchedule`,
+then goes through `Parse`: expression spelling and descriptors are
+preserved, timezone aliases and letter case canonicalize, impossible
+schedules round-trip, and a timezone the runtime cannot load fails
+with `ErrTimezoneUnavailable`. A failed load leaves the receiver
+unchanged. Field whitespace normalizes through `Parse`, so padded
+values load, but an empty or whitespace-only field is structural and
+never falls back to UTC. The form carries no version marker: it is
+an expression plus a timezone, and adding a field later is a
+breaking change for older readers, which reject unknown fields
+rather than guessing. In JSON, `null` into a `Schedule` value field
+is an `ErrInvalidSchedule` error and a missing field leaves the
+field as it was (the zero value in a fresh struct), while `null`
+into a `*Schedule` field sets it nil, so use a pointer field for an
+optional schedule. Do not embed `Schedule` anonymously in a struct
+meant to marshal other fields: the promoted marshal methods take
+over the whole object, an anonymous nil `*Schedule` panics instead
+of marshaling as `null`, and unmarshaling rejects sibling fields as
+unknown. Storing `Expression()`
+and `Timezone()` and re-`Parse` on load remains equivalent. The canonical form is an identity key, not
+a storage format, and canonical strings are not parseable.
+Package-level `Canonical` computes identity from the expression and
+the catalog only, without loading runtime
 timezone rules, so it succeeds even where `Parse` would fail with
 `ErrTimezoneUnavailable`.
 
@@ -296,10 +331,14 @@ needs for parity.
   every diff. Generated values never overwrite hand-authored ones.
 - An independent brute-force oracle sweeps transition weekends across
   sub-hour, multi-hour, midnight and full-day shift zones.
-- Fuzz properties: parse never panics, round-trip identity, `Next`
-  strictly after, `Prev` strictly before and matching, `NextN` and
-  `Between` agreeing with `Next` and `Matches`, reflexive and
-  symmetric equivalence agreeing with canonical-string equality.
+- Fuzz properties: parse never panics, round-trip identity through
+  `Expression`/`Timezone` and through JSON and text serialization,
+  `Next` strictly after, `Prev` strictly before and matching,
+  `NextN` and `Between` agreeing with `Next` and `Matches`,
+  reflexive and symmetric equivalence agreeing with canonical-string
+  equality, and arbitrary bytes fed to the unmarshal methods never
+  panicking, wrapping exactly one sentinel on failure, and leaving
+  the receiver unchanged.
 
 ## License
 
