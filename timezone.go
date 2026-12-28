@@ -61,7 +61,8 @@ func CanonicalTimezone(timezone string) (string, error) {
 	if len(zone) > MaxTimezoneLength {
 		return "", fmt.Errorf("%w: timezone exceeds %d bytes after trimming", ErrInvalidTimezone, MaxTimezoneLength)
 	}
-	if hostTimezones[strings.ToLower(zone)] {
+	lower := strings.ToLower(zone)
+	if hostTimezones[lower] {
 		return "", fmt.Errorf("%w: timezone %q is not allowed; use an IANA timezone name such as UTC", ErrInvalidTimezone, timezone)
 	}
 	if !validTimezoneSpelling(zone) {
@@ -72,7 +73,7 @@ func CanonicalTimezone(timezone string) (string, error) {
 	// than the catalog, or a backzone name on a host that ships one).
 	// New zones arrive via catalog updates, so accepted identifiers and
 	// canonical identities never depend on the host.
-	canonical, ok := timezoneByLowercase[strings.ToLower(zone)]
+	canonical, ok := timezoneByLowercase[lower]
 	if !ok {
 		return "", fmt.Errorf("%w: timezone %q is not in the wallcron catalog (IANA %s)", ErrInvalidTimezone, timezone, timezoneCatalogVersion)
 	}

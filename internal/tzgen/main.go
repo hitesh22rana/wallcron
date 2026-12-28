@@ -36,11 +36,13 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
+	"github.com/hitesh22rana/wallcron/internal/reporoot"
 	"github.com/hitesh22rana/wallcron/internal/tzmanifest"
 )
 
@@ -72,7 +74,7 @@ func main() {
 }
 
 func run(check, tablesOnly bool, args []string) error {
-	root, err := repoRoot()
+	root, err := reporoot.Find()
 	if err != nil {
 		return err
 	}
@@ -111,11 +113,7 @@ func run(check, tablesOnly bool, args []string) error {
 		}
 	}
 
-	paths := make([]string, 0, len(outputs))
-	for path := range outputs {
-		paths = append(paths, path)
-	}
-	sort.Strings(paths)
+	paths := slices.Sorted(maps.Keys(outputs))
 	if check {
 		var stale []string
 		for _, path := range paths {
@@ -147,26 +145,6 @@ func run(check, tablesOnly bool, args []string) error {
 // cannot silently ignore a field or bless an invalid catalog.
 func parseManifest(contents []byte) (manifest, error) {
 	return tzmanifest.Parse(contents)
-}
-
-// repoRoot finds the module root by walking up from the working
-// directory to the go.mod that declares the wallcron module.
-func repoRoot() (string, error) {
-	dir, err := os.Getwd()
-	if err != nil {
-		return "", err
-	}
-	for {
-		contents, err := os.ReadFile(filepath.Join(dir, "go.mod"))
-		if err == nil && strings.Contains(string(contents), "module github.com/hitesh22rana/wallcron") {
-			return dir, nil
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			return "", fmt.Errorf("wallcron module root not found from working directory")
-		}
-		dir = parent
-	}
 }
 
 func generate(sourceDir string) (manifest, error) {
@@ -261,40 +239,11 @@ func resolve(zones []string, links map[string]string) (canonical []string, alias
 			canonicalSet[zone] = true
 		}
 	}
-	canonical = make([]string, 0, len(canonicalSet))
-	for zone := range canonicalSet {
-		canonical = append(canonical, zone)
-	}
-	sort.Strings(canonical)
-
-	stored := func(name string) (string, error) {
-		seen := make(map[string]bool)
-		for {
-			target, isLink := links[name]
-			if !isLink {
-				break
-			}
-			if seen[name] {
-				return "", fmt.Errorf("alias cycle through %s", name)
-			}
-			seen[name] = true
-			name = target
-		}
-		if !zoneSet[name] {
-			return "", fmt.Errorf("alias resolves to unknown zone %s", name)
-		}
-		if hostZones[name] {
-			return "", fmt.Errorf("alias resolves to host-dependent zone %s", name)
-		}
-		if utcZones[name] {
-			return "UTC", nil
-		}
-		return name, nil
-	}
+	canonical = slices.Sorted(maps.Keys(canonicalSet))
 
 	aliasMap := make(map[string]string, len(links)+len(utcZones))
 	for alias := range links {
-		target, err := stored(alias)
+		target, err := resolveAlias(alias, links, zoneSet)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -306,11 +255,17 @@ func resolve(zones []string, links map[string]string) (canonical []string, alias
 		aliasMap[zone] = "UTC"
 	}
 	aliases = make([][2]string, 0, len(aliasMap))
-	for alias, target := range aliasMap {
-		aliases = append(aliases, [2]string{alias, target})
+	for _, alias := range slices.Sorted(maps.Keys(aliasMap)) {
+		aliases = append(aliases, [2]string{alias, aliasMap[alias]})
 	}
-	sort.Slice(aliases, func(i, j int) bool { return aliases[i][0] < aliases[j][0] })
 
+	if err := validateCatalogNames(canonical, aliases); err != nil {
+		return nil, nil, err
+	}
+	return canonical, aliases, nil
+}
+
+func validateCatalogNames(canonical []string, aliases [][2]string) error {
 	// Case-insensitive resolution folds names through a lowercase map,
 	// so catalog names must be unique ignoring case.
 	byLower := make(map[string]string, len(canonical)+len(aliases))
@@ -330,15 +285,40 @@ func resolve(zones []string, links map[string]string) (canonical []string, alias
 	}
 	for _, zone := range canonical {
 		if err := record(zone); err != nil {
-			return nil, nil, err
+			return err
 		}
 	}
 	for _, pair := range aliases {
 		if err := record(pair[0]); err != nil {
-			return nil, nil, err
+			return err
 		}
 	}
-	return canonical, aliases, nil
+	return nil
+}
+
+func resolveAlias(name string, links map[string]string, zoneSet map[string]bool) (string, error) {
+	seen := make(map[string]bool)
+	for {
+		target, isLink := links[name]
+		if !isLink {
+			break
+		}
+		if seen[name] {
+			return "", fmt.Errorf("alias cycle through %s", name)
+		}
+		seen[name] = true
+		name = target
+	}
+	if !zoneSet[name] {
+		return "", fmt.Errorf("alias resolves to unknown zone %s", name)
+	}
+	if hostZones[name] {
+		return "", fmt.Errorf("alias resolves to host-dependent zone %s", name)
+	}
+	if utcZones[name] {
+		return "UTC", nil
+	}
+	return name, nil
 }
 
 func renderManifest(m *manifest) ([]byte, error) {

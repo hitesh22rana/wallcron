@@ -62,7 +62,7 @@ func (s *Schedule) nextWithin(after time.Time, horizon int) time.Time {
 	year, month, day := reference.Date()
 	weekday := int(reference.Weekday())
 	offset := 0
-	if s.bothFolds() {
+	if firesBothFolds(s.fields) {
 		// A second-fold occurrence on the previous wall date can
 		// still lie ahead when the ambiguous interval crosses
 		// midnight; examine that date too. The offset starts at -1
@@ -78,38 +78,29 @@ func (s *Schedule) nextWithin(after time.Time, horizon int) time.Time {
 	// that never occurs) is a bounded loop over selected-month days. The
 	// inclusive bound examines the reference date plus the same calendar
 	// date one Gregorian cycle later.
-	monthMask := s.fields[monthField].mask
+	months := s.fields[monthField]
 	var best time.Time
-	found := false
 	for offset <= horizon {
-		if found && !time.Date(year, month, day, 0, 0, 0, 0, time.UTC).Add(-24*time.Hour).Before(best) {
+		if !best.IsZero() && !time.Date(year, month, day, 0, 0, 0, 0, time.UTC).Add(-24*time.Hour).Before(best) {
 			// Every candidate on this and later wall dates is at
 			// or after best (see the bound above), so best is the
 			// earliest occurrence. Adjacent dates that overlap
 			// best in instant order have already been compared.
 			return best
 		}
-		if monthMask&(1<<uint(month)) == 0 {
-			skip := daysInMonth(year, int(month)) - day + 1
-			offset += skip
-			weekday = (weekday + skip) % 7
-			day = 1
-			month++
-			if month > time.December {
-				month = time.January
-				year++
-			}
-			continue
-		}
-		if s.matchesDay(day, weekday) {
-			if instant, ok := s.nextOnDay(year, month, day, after); ok && (!found || instant.Before(best)) {
-				best, found = instant, true
+		lastDay := daysInMonth(year, int(month))
+		step := 1
+		if !months.contains(int(month)) {
+			step = lastDay - day + 1
+		} else if s.matchesDay(day, weekday) {
+			if instant := s.nextOnDay(year, month, day, after); earlierOccurrence(instant, best) {
+				best = instant
 			}
 		}
-		offset++
-		weekday = (weekday + 1) % 7
-		day++
-		if day > daysInMonth(year, int(month)) {
+		offset += step
+		weekday = (weekday + step) % 7
+		day += step
+		if day > lastDay {
 			day = 1
 			month++
 			if month > time.December {
@@ -168,33 +159,23 @@ func (s *Schedule) prevWithin(before time.Time, horizon int) time.Time {
 	year, month, day = next.Date()
 	weekday = (weekday + 1) % 7
 	offset := 1
-	monthMask := s.fields[monthField].mask
+	months := s.fields[monthField]
 	var best time.Time
-	found := false
 	for offset >= -horizon {
-		if found && prevDateExhausted(time.Date(year, month, day, 0, 0, 0, 0, time.UTC), best) {
+		if !best.IsZero() && prevDateExhausted(time.Date(year, month, day, 0, 0, 0, 0, time.UTC), best) {
 			return best
 		}
-		if monthMask&(1<<uint(month)) == 0 {
-			skip := day
-			offset -= skip
-			weekday = ((weekday-skip)%7 + 7) % 7
-			month--
-			if month < time.January {
-				month = time.December
-				year--
-			}
-			day = daysInMonth(year, int(month))
-			continue
-		}
-		if s.matchesDay(day, weekday) {
-			if instant, ok := s.prevOnDay(year, month, day, before); ok && (!found || instant.After(best)) {
-				best, found = instant, true
+		step := 1
+		if !months.contains(int(month)) {
+			step = day
+		} else if s.matchesDay(day, weekday) {
+			if instant := s.prevOnDay(year, month, day, before); laterOccurrence(instant, best) {
+				best = instant
 			}
 		}
-		offset--
-		weekday = (weekday + 6) % 7
-		day--
+		offset -= step
+		weekday = (weekday + 7 - step%7) % 7
+		day -= step
 		if day < 1 {
 			month--
 			if month < time.January {
@@ -227,16 +208,15 @@ func prevDateExhausted(dayStart, best time.Time) bool {
 // fold rules as nextOnDay. On a single-segment date candidates ascend
 // with wall time, so scanning combinations in reverse finds the latest
 // first, and a date lying wholly at or after before needs no scan.
-func (s *Schedule) prevOnDay(year int, month time.Month, day int, before time.Time) (time.Time, bool) {
+func (s *Schedule) prevOnDay(year int, month time.Month, day int, before time.Time) time.Time {
 	dayStart := time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
 	segments := dayOffsetSegments(dayStart, s.location)
 	if len(segments) == 1 &&
 		!dayStart.Add(-time.Duration(segments[0].offset)*time.Second).Before(before) {
-		return time.Time{}, false
+		return time.Time{}
 	}
-	bothFolds := s.bothFolds()
+	bothFolds := firesBothFolds(s.fields)
 	var best time.Time
-	found := false
 	hours := s.fields[hourField].values
 	minutes := s.fields[minuteField].values
 	for hi := len(hours) - 1; hi >= 0; hi-- {
@@ -247,10 +227,10 @@ func (s *Schedule) prevOnDay(year int, month time.Month, day int, before time.Ti
 				if !ok {
 					continue
 				}
-				if isPrevCandidate(candidate, before, best, found) {
-					best, found = candidate, true
+				if candidate.Before(before) && laterOccurrence(candidate, best) {
+					best = candidate
 					if len(segments) == 1 {
-						return best.UTC(), true
+						return best.UTC()
 					}
 				}
 				if !bothFolds {
@@ -259,14 +239,11 @@ func (s *Schedule) prevOnDay(year int, month time.Month, day int, before time.Ti
 			}
 		}
 	}
-	return best.UTC(), found
+	return best.UTC()
 }
 
-// isPrevCandidate reports whether candidate is a supported occurrence
-// strictly before before that beats the best found so far. The zero
-// instant is the absence sentinel, never an occurrence.
-func isPrevCandidate(candidate, before, best time.Time, found bool) bool {
-	return !candidate.IsZero() && candidate.Before(before) && (!found || candidate.After(best))
+func (f parsedField) contains(value int) bool {
+	return f.mask&(1<<uint(value)) != 0
 }
 
 // matchesDay reports whether a day-of-month/weekday pair in a selected
@@ -276,8 +253,8 @@ func isPrevCandidate(candidate, before, best time.Time, found bool) bool {
 func (s *Schedule) matchesDay(day, weekday int) bool {
 	dayOfMonth := s.fields[dayOfMonthField]
 	dayOfWeek := s.fields[dayOfWeekField]
-	dayOfMonthMatches := dayOfMonth.mask&(1<<uint(day)) != 0
-	dayOfWeekMatches := dayOfWeek.mask&(1<<uint(weekday)) != 0
+	dayOfMonthMatches := dayOfMonth.contains(day)
+	dayOfWeekMatches := dayOfWeek.contains(weekday)
 	if dayOfMonth.star || dayOfWeek.star {
 		return dayOfMonthMatches && dayOfWeekMatches
 	}
@@ -316,16 +293,15 @@ func isLeapYear(year int) bool {
 // ascend with wall time, so the first candidate past after is the earliest,
 // and a date lying wholly at or before after (the previous date a
 // both-folds search examines) needs no scan at all.
-func (s *Schedule) nextOnDay(year int, month time.Month, day int, after time.Time) (time.Time, bool) {
+func (s *Schedule) nextOnDay(year int, month time.Month, day int, after time.Time) time.Time {
 	dayStart := time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
 	segments := dayOffsetSegments(dayStart, s.location)
 	if len(segments) == 1 &&
 		!dayStart.Add(24*time.Hour-time.Duration(segments[0].offset)*time.Second).After(after) {
-		return time.Time{}, false
+		return time.Time{}
 	}
-	bothFolds := s.bothFolds()
+	bothFolds := firesBothFolds(s.fields)
 	var best time.Time
-	found := false
 	for _, hour := range s.fields[hourField].values {
 		for _, minute := range s.fields[minuteField].values {
 			wall := dayStart.Add(time.Duration(hour)*time.Hour + time.Duration(minute)*time.Minute)
@@ -334,10 +310,10 @@ func (s *Schedule) nextOnDay(year int, month time.Month, day int, after time.Tim
 				if !ok {
 					continue
 				}
-				if isOccurrenceCandidate(candidate, after, best, found) {
-					best, found = candidate, true
+				if candidate.After(after) && earlierOccurrence(candidate, best) {
+					best = candidate
 					if len(segments) == 1 {
-						return best.UTC(), true
+						return best.UTC()
 					}
 				}
 				if !bothFolds {
@@ -346,15 +322,17 @@ func (s *Schedule) nextOnDay(year int, month time.Month, day int, after time.Tim
 			}
 		}
 	}
-	return best.UTC(), found
+	return best.UTC()
 }
 
-// isOccurrenceCandidate reports whether candidate is a supported
-// occurrence strictly after after that beats the best found so far.
-// The zero instant is the absence sentinel, never an occurrence, even
-// for anchors before it.
-func isOccurrenceCandidate(candidate, after, best time.Time, found bool) bool {
-	return !candidate.IsZero() && candidate.After(after) && (!found || candidate.Before(best))
+// Zero means no occurrence, so any nonzero candidate beats it in
+// either direction, including occurrences before year 1.
+func earlierOccurrence(candidate, best time.Time) bool {
+	return !candidate.IsZero() && (best.IsZero() || candidate.Before(best))
+}
+
+func laterOccurrence(candidate, best time.Time) bool {
+	return !candidate.IsZero() && (best.IsZero() || candidate.After(best))
 }
 
 // offsetSegment is a span of instants over which a location's UTC
@@ -428,13 +406,13 @@ func (s *Schedule) Matches(instant time.Time) bool {
 	if local.Second() != 0 || local.Nanosecond() != 0 {
 		return false
 	}
-	if s.fields[minuteField].mask&(1<<uint(local.Minute())) == 0 ||
-		s.fields[hourField].mask&(1<<uint(local.Hour())) == 0 ||
-		s.fields[monthField].mask&(1<<uint(local.Month())) == 0 ||
+	if !s.fields[minuteField].contains(local.Minute()) ||
+		!s.fields[hourField].contains(local.Hour()) ||
+		!s.fields[monthField].contains(int(local.Month())) ||
 		!s.matchesDay(local.Day(), int(local.Weekday())) {
 		return false
 	}
-	if s.bothFolds() {
+	if firesBothFolds(s.fields) {
 		return true
 	}
 	// Fixed fields fire only at the first instant of a repeated wall

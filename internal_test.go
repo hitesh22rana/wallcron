@@ -76,6 +76,22 @@ func TestNextWithinHorizonEndpointIsInclusive(t *testing.T) {
 	}
 }
 
+func TestNextWithinHorizonAcrossSkippedMonth(t *testing.T) {
+	schedule, err := Parse("0 0 1 MAR *", "UTC")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Skipping February must still count all 28 days toward the horizon.
+	anchor := time.Date(2026, time.January, 31, 0, 0, 0, 0, time.UTC)
+	want := time.Date(2026, time.March, 1, 0, 0, 0, 0, time.UTC)
+	if got := schedule.nextWithin(anchor, 29); !got.Equal(want) {
+		t.Errorf("nextWithin(horizon 29) = %v, want endpoint %v", got, want)
+	}
+	if got := schedule.nextWithin(anchor, 28); !got.IsZero() {
+		t.Errorf("nextWithin(horizon 28) = %v, want zero", got)
+	}
+}
+
 // TestPrevWithinHorizonEndpointIsInclusive mirrors the Next endpoint
 // pin in reverse.
 func TestPrevWithinHorizonEndpointIsInclusive(t *testing.T) {
