@@ -29,8 +29,9 @@
 // resolution, never reads the clock, and never checks that an occurrence
 // exists, so stored, historical and impossible schedules all parse.
 // Occurrence validation is explicit and anchored: ValidateAt and
-// NextAfter. Matches reports whether an instant is an occurrence, by
-// local wall time. Timezone names are resolved against the built-in catalog
+// NextAfter. Prev mirrors Next in reverse, and Matches reports
+// whether an instant is an occurrence, by local wall time. Timezone
+// names are resolved against the built-in catalog
 // (see TimezoneCatalogVersion), which bounds identifiers only; the
 // transition rules themselves come from the runtime timezone database.
 // Parse is therefore clock-independent but runtime timezone availability
@@ -65,7 +66,7 @@ const (
 	MaxStep = 10000
 )
 
-// nextHorizonDays bounds the search for an occurrence. Under the
+// horizonDays bounds the search for an occurrence in either direction. Under the
 // star/AND day rule a schedule can pin a single calendar date to a single
 // weekday (for example February 29 on a Sunday, "0 0 29 2 */7"), whose
 // longest gap is forty years (2088 to 2128, across the non-leap century
@@ -80,7 +81,7 @@ const (
 // The count is a civil-arithmetic constant, not derived from
 // time.Time.Sub: a time.Duration saturates at roughly 292 years, so
 // subtracting dates 400 years apart silently yields 106751 days.
-const nextHorizonDays = 146097
+const horizonDays = 146097
 
 var descriptors = map[string]string{
 	"@yearly":   "0 0 1 1 *",
@@ -281,8 +282,28 @@ func NextAfter(expression, timezone string, after time.Time) (time.Time, error) 
 	return next, nil
 }
 
+// PrevBefore parses the schedule and returns the last occurrence
+// strictly before before, in UTC. It errors with ErrNoOccurrence when
+// the schedule has no occurrence within the search horizon.
+func PrevBefore(expression, timezone string, before time.Time) (time.Time, error) {
+	schedule, err := Parse(expression, timezone)
+	if err != nil {
+		return time.Time{}, err
+	}
+	prev := schedule.Prev(before)
+	if prev.IsZero() {
+		return time.Time{}, schedule.noPrevOccurrenceError(before)
+	}
+	return prev, nil
+}
+
+func (s *Schedule) noPrevOccurrenceError(before time.Time) error {
+	return fmt.Errorf("%w: cron expression %q has no occurrence within the search horizon before %s in timezone %s; check the scheduled time as well as the day-of-month and month fields",
+		ErrNoOccurrence, s.expression, before.Format(time.RFC3339), s.timezone)
+}
+
 func (s *Schedule) noOccurrenceError(after time.Time) error {
-	return fmt.Errorf("%w: cron expression %q has no occurrence after %s in timezone %s; check the scheduled time as well as the day-of-month and month fields",
+	return fmt.Errorf("%w: cron expression %q has no occurrence within the search horizon after %s in timezone %s; check the scheduled time as well as the day-of-month and month fields",
 		ErrNoOccurrence, s.expression, after.Format(time.RFC3339), s.timezone)
 }
 

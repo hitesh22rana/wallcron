@@ -1,24 +1,26 @@
 package wallcron
 
 import (
-	"encoding/json"
 	"errors"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/hitesh22rana/wallcron/internal/tzmanifest"
 )
 
-// TestNextHorizonDaysIsFullGregorianCycle guards the search window
+// TestHorizonDaysIsFullGregorianCycle guards the search window
 // against deriving it from time.Time.Sub, whose time.Duration result
 // saturates at roughly 292 years: subtracting dates 400 years apart
 // yields 106751 days, not a full Gregorian cycle. Any 400 consecutive
 // years contain exactly 97 leap days, so the horizon is 146097 days
 // regardless of the reference date.
-func TestNextHorizonDaysIsFullGregorianCycle(t *testing.T) {
-	if nextHorizonDays != 146097 {
-		t.Fatalf("nextHorizonDays = %d, want 146097 (400*365+97 leap days); "+
-			"106751 would mean the horizon was derived from a saturating time.Duration", nextHorizonDays)
+func TestHorizonDaysIsFullGregorianCycle(t *testing.T) {
+	if horizonDays != 146097 {
+		t.Fatalf("horizonDays = %d, want 146097 (400*365+97 leap days); "+
+			"106751 would mean the horizon was derived from a saturating time.Duration", horizonDays)
 	}
 	for _, start := range []struct{ year, month int }{
 		{2000, 1},
@@ -36,15 +38,15 @@ func TestNextHorizonDaysIsFullGregorianCycle(t *testing.T) {
 				year++
 			}
 		}
-		if days != nextHorizonDays {
-			t.Errorf("days in 400 years from %04d-%02d = %d, want nextHorizonDays %d",
-				start.year, start.month, days, nextHorizonDays)
+		if days != horizonDays {
+			t.Errorf("days in 400 years from %04d-%02d = %d, want horizonDays %d",
+				start.year, start.month, days, horizonDays)
 		}
 	}
 }
 
 // TestNextWithinHorizonEndpointIsInclusive pins the inclusive horizon
-// bound: an occurrence exactly horizonDays after the anchor date is
+// bound: an occurrence exactly the horizon after the anchor date is
 // found, and one day less of horizon misses it. Mutating the loop bound
 // from <= to < must fail here.
 func TestNextWithinHorizonEndpointIsInclusive(t *testing.T) {
@@ -71,6 +73,92 @@ func TestNextWithinHorizonEndpointIsInclusive(t *testing.T) {
 	}
 	if got := bothFolds.nextWithin(anchor, 6); !got.IsZero() {
 		t.Errorf("both-folds nextWithin(horizon 6) = %v, want zero", got)
+	}
+}
+
+// TestPrevWithinHorizonEndpointIsInclusive mirrors the Next endpoint
+// pin in reverse.
+func TestPrevWithinHorizonEndpointIsInclusive(t *testing.T) {
+	schedule, err := Parse("0 0 1 1 *", "UTC")
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	anchor := time.Date(2026, time.January, 8, 0, 0, 0, 0, time.UTC)
+	want := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
+	if got := schedule.prevWithin(anchor, 7); !got.Equal(want) {
+		t.Errorf("prevWithin(horizon 7) = %v, want endpoint %v", got, want)
+	}
+	if got := schedule.prevWithin(anchor, 6); !got.IsZero() {
+		t.Errorf("prevWithin(horizon 6) = %v, want zero", got)
+	}
+	bothFolds, err := Parse("0 * 1 1 *", "UTC")
+	if err != nil {
+		t.Fatalf("Parse both-folds: %v", err)
+	}
+	// Hourly on the endpoint date: latest is 23:00 that date.
+	hourlyWant := time.Date(2026, time.January, 1, 23, 0, 0, 0, time.UTC)
+	if got := bothFolds.prevWithin(anchor, 7); !got.Equal(hourlyWant) {
+		t.Errorf("both-folds prevWithin(horizon 7) = %v, want %v", got, hourlyWant)
+	}
+	if got := bothFolds.prevWithin(anchor, 6); !got.IsZero() {
+		t.Errorf("both-folds prevWithin(horizon 6) = %v, want zero", got)
+	}
+	// Horizon through month skips: Mar 1 minus 59 days is Jan 1.
+	march := time.Date(2026, time.March, 1, 0, 0, 0, 0, time.UTC)
+	if got := schedule.prevWithin(march, 59); !got.Equal(want) {
+		t.Errorf("prevWithin(march, horizon 59) = %v, want endpoint %v", got, want)
+	}
+	if got := schedule.prevWithin(march, 58); !got.IsZero() {
+		t.Errorf("prevWithin(march, horizon 58) = %v, want zero", got)
+	}
+}
+
+// TestWithinHorizonReferenceIsLocalDate pins the horizon reference to
+// the anchor's local date, not its UTC date. The anchor is
+// 2027-01-01 00:01 in Kolkata but 2026-12-31 in UTC, so the
+// January 1 occurrence is seven wall dates before a January 8 local
+// anchor and the January 8 occurrence seven after a January 1 local
+// anchor; a UTC reference shifts both endpoints by a day.
+func TestWithinHorizonReferenceIsLocalDate(t *testing.T) {
+	prev, err := Parse("0 0 1 JAN *", "Asia/Kolkata")
+	if err != nil {
+		t.Fatalf("Parse prev: %v", err)
+	}
+	// Local 2027-01-08 00:01; January 1 is seven wall dates earlier.
+	anchor := time.Date(2027, time.January, 7, 18, 31, 0, 0, time.UTC)
+	want := time.Date(2026, time.December, 31, 18, 30, 0, 0, time.UTC)
+	if got := prev.prevWithin(anchor, 7); !got.Equal(want) {
+		t.Errorf("prevWithin(horizon 7) = %v, want endpoint %v", got, want)
+	}
+	if got := prev.prevWithin(anchor, 6); !got.IsZero() {
+		t.Errorf("prevWithin(horizon 6) = %v, want zero", got)
+	}
+	next, err := Parse("0 0 8 JAN *", "Asia/Kolkata")
+	if err != nil {
+		t.Fatalf("Parse next: %v", err)
+	}
+	// Local 2027-01-01 00:01; January 8 is seven wall dates later.
+	anchor = time.Date(2026, time.December, 31, 18, 31, 0, 0, time.UTC)
+	want = time.Date(2027, time.January, 7, 18, 30, 0, 0, time.UTC)
+	if got := next.nextWithin(anchor, 7); !got.Equal(want) {
+		t.Errorf("nextWithin(horizon 7) = %v, want endpoint %v", got, want)
+	}
+	if got := next.nextWithin(anchor, 6); !got.IsZero() {
+		t.Errorf("nextWithin(horizon 6) = %v, want zero", got)
+	}
+}
+
+// TestPrevDateExhaustedBound pins the 48h early-exit bound at its
+// exact boundary: a date whose latest possible candidate instant
+// (dayStart+48h, exclusive) is at or before best is exhausted, one
+// nanosecond later is not.
+func TestPrevDateExhaustedBound(t *testing.T) {
+	dayStart := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
+	if !prevDateExhausted(dayStart, dayStart.Add(48*time.Hour)) {
+		t.Errorf("prevDateExhausted at exactly dayStart+48h = false, want true")
+	}
+	if prevDateExhausted(dayStart, dayStart.Add(48*time.Hour-time.Nanosecond)) {
+		t.Errorf("prevDateExhausted 1ns before dayStart+48h = true, want false")
 	}
 }
 
@@ -128,10 +216,12 @@ func TestTimezoneIndexCollisionDetection(t *testing.T) {
 	}
 }
 
-type timezoneManifest struct {
-	Version   string      `json:"version"`
-	Canonical []string    `json:"canonical"`
-	Aliases   [][2]string `json:"aliases"`
+type timezoneManifest = tzmanifest.Manifest
+
+// decodeTimezoneManifest uses the shared strict decoder and catalog
+// invariants, the same validation tables-only regeneration applies.
+func decodeTimezoneManifest(contents []byte) (timezoneManifest, error) {
+	return tzmanifest.Parse(contents)
 }
 
 func loadTimezoneManifest(t *testing.T) timezoneManifest {
@@ -140,11 +230,80 @@ func loadTimezoneManifest(t *testing.T) timezoneManifest {
 	if err != nil {
 		t.Fatalf("read timezone manifest: %v", err)
 	}
-	var manifest timezoneManifest
-	if err := json.Unmarshal(contents, &manifest); err != nil {
+	manifest, err := decodeTimezoneManifest(contents)
+	if err != nil {
 		t.Fatalf("parse timezone manifest: %v", err)
 	}
 	return manifest
+}
+
+// TestTimezoneManifestStrictDecoding pins the manifest strictness.
+func TestTimezoneManifestStrictDecoding(t *testing.T) {
+	if tzmanifest.MaxTimezoneLength != MaxTimezoneLength {
+		t.Fatalf("tzmanifest.MaxTimezoneLength = %d, MaxTimezoneLength = %d; keep them in sync",
+			tzmanifest.MaxTimezoneLength, MaxTimezoneLength)
+	}
+	valid := `{"version":"2026f","profile":{"source":"s","files":["africa"],"excludedFiles":["backzone"],"zic":"z","notes":"n"},` +
+		`"canonical":["Africa/Abidjan","Asia/Kolkata","UTC"],"aliases":[["Africa/Accra","Africa/Abidjan"],["Asia/Calcutta","Asia/Kolkata"]]}`
+	if _, err := decodeTimezoneManifest([]byte(valid)); err != nil {
+		t.Fatalf("decodeTimezoneManifest(valid): %v", err)
+	}
+	mutate := func(old, replacement string) string {
+		return strings.Replace(valid, old, replacement, 1)
+	}
+	for name, contents := range map[string]string{
+		"unknown field":       mutate(`"version":"2026f"`, `"version":"2026f","status":"deferred"`),
+		"unknown profile":     mutate(`"source":"s"`, `"source":"s","status":"deferred"`),
+		"duplicate field":     mutate(`"version":"2026f"`, `"version":"2026f","version":"2026f"`),
+		"case-variant field":  mutate(`"version":"2026f"`, `"Version":"2026f"`),
+		"case-variant nested": mutate(`"source":"s"`, `"Source":"s"`),
+		"trailing brace":      valid + `}`,
+		"trailing value":      valid + ` {"version":"2026f"}`,
+		"alias pair short":    mutate(`["Africa/Accra","Africa/Abidjan"]`, `["Africa/Accra"]`),
+		"alias pair long":     mutate(`["Africa/Accra","Africa/Abidjan"]`, `["Africa/Accra","Africa/Abidjan","extra"]`),
+		"null alias pair":     mutate(`["Africa/Accra","Africa/Abidjan"]`, `null`),
+		"top-level null":      `null`,
+		// Semantic cases mutate an otherwise valid manifest, so each
+		// one isolates the guard it pins.
+		"null version":            mutate(`"version":"2026f"`, `"version":null`),
+		"empty version":           mutate(`"version":"2026f"`, `"version":""`),
+		"missing version":         mutate(`"version":"2026f",`, ``),
+		"null canonical":          mutate(`"canonical":["Africa/Abidjan","Asia/Kolkata","UTC"]`, `"canonical":null`),
+		"empty canonical":         mutate(`"canonical":["Africa/Abidjan","Asia/Kolkata","UTC"]`, `"canonical":[]`),
+		"missing canonical":       mutate(`"canonical":["Africa/Abidjan","Asia/Kolkata","UTC"],`, ``),
+		"null canonical element":  mutate(`"UTC"]`, `null,"UTC"]`),
+		"empty canonical element": mutate(`"UTC"]`, `"","UTC"]`),
+		"null alias name":         mutate(`["Africa/Accra","Africa/Abidjan"]`, `[null,"Africa/Abidjan"]`),
+		"null alias target":       mutate(`["Africa/Accra","Africa/Abidjan"]`, `["Africa/Accra",null]`),
+		"null alias elements":     mutate(`["Africa/Accra","Africa/Abidjan"]`, `[null,null]`),
+		"empty alias name":        mutate(`["Africa/Accra","Africa/Abidjan"]`, `["","Africa/Abidjan"]`),
+		"empty alias target":      mutate(`["Africa/Accra","Africa/Abidjan"]`, `["Africa/Accra",""]`),
+		"null profile":            mutate(`"profile":{"source":"s","files":["africa"],"excludedFiles":["backzone"],"zic":"z","notes":"n"}`, `"profile":null`),
+		"null profile source":     mutate(`"source":"s"`, `"source":null`),
+		"empty profile source":    mutate(`"source":"s"`, `"source":""`),
+		"null profile zic":        mutate(`"zic":"z"`, `"zic":null`),
+		"empty profile zic":       mutate(`"zic":"z"`, `"zic":""`),
+		"null profile notes":      mutate(`"notes":"n"`, `"notes":null`),
+		"empty profile notes":     mutate(`"notes":"n"`, `"notes":""`),
+		"null profile file":       mutate(`"files":["africa"]`, `"files":[null]`),
+		"empty profile file":      mutate(`"files":["africa"]`, `"files":[""]`),
+		"null excluded file":      mutate(`"excludedFiles":["backzone"]`, `"excludedFiles":[null]`),
+		"empty excluded file":     mutate(`"excludedFiles":["backzone"]`, `"excludedFiles":[""]`),
+		"duplicate canonical":     mutate(`"UTC"]`, `"Africa/Abidjan","UTC"]`),
+		"unknown alias target":    mutate(`["Africa/Accra","Africa/Abidjan"]`, `["Africa/Accra","Africa/Missing"]`),
+		"alias to alias target":   mutate(`["Africa/Accra","Africa/Abidjan"]`, `["Africa/Accra","Asia/Calcutta"]`),
+		"whitespace alias target": mutate(`["Africa/Accra","Africa/Abidjan"]`, `["Africa/Accra","   "]`),
+		"empty aliases":           mutate(`"aliases":[["Africa/Accra","Africa/Abidjan"],["Asia/Calcutta","Asia/Kolkata"]]`, `"aliases":[]`),
+		"null aliases":            mutate(`"aliases":[["Africa/Accra","Africa/Abidjan"],["Asia/Calcutta","Asia/Kolkata"]]`, `"aliases":null`),
+		"empty files":             mutate(`"files":["africa"]`, `"files":[]`),
+		"null files":              mutate(`"files":["africa"]`, `"files":null`),
+		"empty excluded files":    mutate(`"excludedFiles":["backzone"]`, `"excludedFiles":[]`),
+		"null excluded files":     mutate(`"excludedFiles":["backzone"]`, `"excludedFiles":null`),
+	} {
+		if _, err := decodeTimezoneManifest([]byte(contents)); err == nil {
+			t.Errorf("decodeTimezoneManifest with %s succeeded, want error", name)
+		}
+	}
 }
 
 // TestTimezoneTablesMatchManifest pins the generated tables and the
@@ -157,6 +316,15 @@ func TestTimezoneTablesMatchManifest(t *testing.T) {
 	manifest := loadTimezoneManifest(t)
 	if manifest.Version != timezoneCatalogVersion {
 		t.Errorf("manifest version %q, catalog version %q", manifest.Version, timezoneCatalogVersion)
+	}
+	wantProfileFiles := []string{
+		"africa", "antarctica", "asia", "australasia", "europe",
+		"northamerica", "southamerica", "etcetera", "backward", "factory",
+	}
+	if !slices.Equal(manifest.Profile.Files, wantProfileFiles) ||
+		!slices.Equal(manifest.Profile.ExcludedFiles, []string{"backzone"}) ||
+		manifest.Profile.Source == "" || manifest.Profile.Zic == "" || manifest.Profile.Notes == "" {
+		t.Errorf("manifest profile = %+v, want backward included, backzone excluded, provenance recorded", manifest.Profile)
 	}
 	if len(manifest.Canonical) != 343 {
 		t.Errorf("manifest has %d canonical zones, want 343 (tzdata %s, catalog profile)",

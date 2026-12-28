@@ -1,15 +1,15 @@
 package wallcron_test
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/hitesh22rana/wallcron"
+	"github.com/hitesh22rana/wallcron/internal/strictjson"
 )
 
 type semanticsFile struct {
@@ -28,7 +28,6 @@ type scheduleRef struct {
 type semanticsCase struct {
 	Name           string       `json:"name"`
 	Kind           string       `json:"kind"`
-	Status         string       `json:"status"`
 	Expression     string       `json:"expression"`
 	Timezone       string       `json:"timezone"`
 	After          string       `json:"after"`
@@ -67,26 +66,121 @@ func TestSemanticsFixtures(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read semantics fixtures: %v", err)
 	}
-	var file semanticsFile
-	decoder := json.NewDecoder(bytes.NewReader(contents))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&file); err != nil {
+	file, err := decodeSemanticsFile(contents)
+	if err != nil {
 		t.Fatalf("parse semantics fixtures: %v", err)
 	}
+	if err := validateSemanticsFile(&file); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range file.Cases {
+		t.Run(tc.Name, func(t *testing.T) { runSemanticsCase(t, &tc) })
+	}
+}
+
+// validateSemanticsFile checks fixture metadata and that the
+// hand-authored cases exist: an empty or omitted cases collection
+// must fail loudly instead of silently running no fixtures.
+func validateSemanticsFile(file *semanticsFile) error {
 	if file.SchemaVersion != 1 || file.CanonicalVersion != "wc1" {
-		t.Fatalf("fixture metadata schema=%d canonical=%q, want 1/wc1", file.SchemaVersion, file.CanonicalVersion)
+		return fmt.Errorf("fixture metadata schema=%d canonical=%q, want 1/wc1",
+			file.SchemaVersion, file.CanonicalVersion)
 	}
 	if file.CatalogVersion != wallcron.TimezoneCatalogVersion() {
-		t.Fatalf("fixture catalog %q, library catalog %q; review fixtures on catalog update",
+		return fmt.Errorf("fixture catalog %q, library catalog %q; review fixtures on catalog update",
 			file.CatalogVersion, wallcron.TimezoneCatalogVersion())
 	}
-	seen := make(map[string]bool)
-	for _, tc := range file.Cases {
+	if len(file.Cases) == 0 {
+		return errors.New("semantics fixture has no cases")
+	}
+	seen := make(map[string]bool, len(file.Cases))
+	for i := range file.Cases {
+		tc := &file.Cases[i]
 		if seen[tc.Name] {
-			t.Errorf("duplicate fixture name %q", tc.Name)
+			return fmt.Errorf("duplicate fixture name %q", tc.Name)
 		}
 		seen[tc.Name] = true
-		t.Run(tc.Name, func(t *testing.T) { runSemanticsCase(t, &tc) })
+	}
+	return nil
+}
+
+// decodeSemanticsFile decodes the fixture file strictly: unknown,
+// duplicate and case-variant fields and trailing data are errors, so
+// a future field (for example a revived "status") cannot be silently
+// ignored by an older test harness.
+func decodeSemanticsFile(contents []byte) (semanticsFile, error) {
+	var file semanticsFile
+	err := strictjson.Decode(contents, &file)
+	return file, err
+}
+
+// TestSemanticsFixtureUnknownFieldRejected pins the strict decoding.
+func TestSemanticsFixtureUnknownFieldRejected(t *testing.T) {
+	if _, err := decodeSemanticsFile([]byte(`{"cases":[{"name":"x","status":"deferred"}]}`)); err == nil {
+		t.Errorf("decodeSemanticsFile with unknown status field succeeded, want error")
+	}
+	if _, err := decodeSemanticsFile([]byte(`{"cases":[]} {"cases":[]}`)); err == nil {
+		t.Errorf("decodeSemanticsFile with trailing JSON succeeded, want error")
+	}
+	for _, suffix := range []string{"]", "}"} {
+		if _, err := decodeSemanticsFile([]byte(`{"cases":[]}` + suffix)); err == nil {
+			t.Errorf("decodeSemanticsFile with trailing %q succeeded, want error", suffix)
+		}
+	}
+	for name, contents := range map[string]string{
+		"duplicate field":     `{"cases":[],"cases":[]}`,
+		"case-variant field":  `{"Cases":[]}`,
+		"duplicate nested":    `{"cases":[{"name":"x","name":"y"}]}`,
+		"case-variant nested": `{"cases":[{"Name":"x"}]}`,
+	} {
+		if _, err := decodeSemanticsFile([]byte(contents)); err == nil {
+			t.Errorf("decodeSemanticsFile with %s succeeded, want error", name)
+		}
+	}
+}
+
+// TestValidateSemanticsFileRejectsEmptyCases pins the empty-fixture
+// guard: empty, omitted and null cases collections are errors, as
+// are duplicate names and stale metadata.
+func TestValidateSemanticsFileRejectsEmptyCases(t *testing.T) {
+	valid := semanticsFile{
+		SchemaVersion:    1,
+		CanonicalVersion: "wc1",
+		CatalogVersion:   wallcron.TimezoneCatalogVersion(),
+		Cases:            []semanticsCase{{Name: "x"}},
+	}
+	if err := validateSemanticsFile(&valid); err != nil {
+		t.Fatalf("validateSemanticsFile(valid): %v", err)
+	}
+	for name, mutate := range map[string]func(*semanticsFile){
+		"empty cases":    func(f *semanticsFile) { f.Cases = []semanticsCase{} },
+		"omitted cases":  func(f *semanticsFile) { f.Cases = nil },
+		"duplicate name": func(f *semanticsFile) { f.Cases = append(f.Cases, semanticsCase{Name: "x"}) },
+		"bad schema":     func(f *semanticsFile) { f.SchemaVersion = 2 },
+		"bad canonical":  func(f *semanticsFile) { f.CanonicalVersion = "wc2" },
+		"bad catalog":    func(f *semanticsFile) { f.CatalogVersion = "1900a" },
+	} {
+		file := valid
+		file.Cases = append([]semanticsCase(nil), valid.Cases...)
+		mutate(&file)
+		if err := validateSemanticsFile(&file); err == nil {
+			t.Errorf("validateSemanticsFile with %s succeeded, want error", name)
+		}
+	}
+	// The decoded forms of empty, omitted and null cases all reach
+	// the guard as a zero-length collection.
+	for _, contents := range []string{
+		`{"schemaVersion":1,"canonicalVersion":"wc1","catalogVersion":"` + wallcron.TimezoneCatalogVersion() + `","cases":[]}`,
+		`{"schemaVersion":1,"canonicalVersion":"wc1","catalogVersion":"` + wallcron.TimezoneCatalogVersion() + `"}`,
+		`{"schemaVersion":1,"canonicalVersion":"wc1","catalogVersion":"` + wallcron.TimezoneCatalogVersion() + `","cases":null}`,
+	} {
+		file, err := decodeSemanticsFile([]byte(contents))
+		if err != nil {
+			t.Fatalf("decodeSemanticsFile(%s): %v", contents, err)
+		}
+		if err := validateSemanticsFile(&file); err == nil {
+			t.Errorf("validateSemanticsFile(%s) succeeded, want empty-cases error", contents)
+		}
 	}
 }
 
@@ -120,14 +214,15 @@ func runSemanticsCase(t *testing.T, tc *semanticsCase) {
 		// The fixture pins the Prev contract,
 		// including the midnight-fold case where the previous
 		// occurrence sits on a later local date than the anchor; the
-		// expected value is verified against an independent
-		// instant-scan oracle so the fixture itself is proven.
-		if tc.Status != "deferred" {
-			t.Fatalf("prev fixture status = %q, want deferred", tc.Status)
+		// expected value is verified against the library and an
+		// independent instant-scan oracle so the fixture is proven.
+		got, err := wallcron.PrevBefore(tc.Expression, tc.Timezone, parseTime(tc.Before))
+		if err != nil {
+			t.Fatalf("PrevBefore: %v", err)
 		}
-		got := oraclePrev(t, tc.Expression, tc.Timezone, parseTime(tc.Before))
-		if want := parseTime(tc.Want); !got.Equal(want) {
-			t.Errorf("oracle prev = %s, fixture want %s", got.Format(time.RFC3339), tc.Want)
+		oracle := oraclePrev(t, tc.Expression, tc.Timezone, parseTime(tc.Before))
+		if want := parseTime(tc.Want); !got.Equal(want) || !oracle.Equal(want) {
+			t.Errorf("prev = %s, oracle = %s, fixture want %s", got.Format(time.RFC3339), oracle.Format(time.RFC3339), tc.Want)
 		}
 	case "canonical":
 		got, err := wallcron.Canonical(tc.Expression, tc.Timezone)
@@ -185,7 +280,7 @@ func runSemanticsCase(t *testing.T, tc *semanticsCase) {
 	}
 }
 
-// oraclePrev scans instants minute by minute and returns the last
+// oraclePrev scans wall-minute candidate instants and returns the last
 // matching firing instant strictly before the anchor, applying the fold
 // split (fixed fields count a repeated wall time only at its first
 // instant). The scan starts well before the anchor so first passes are
@@ -211,17 +306,25 @@ func oraclePrev(t *testing.T, expression, timezone string, before time.Time) tim
 	seen := make(map[int64]bool)
 	var best time.Time
 	start := before.Add(-72 * time.Hour).Truncate(time.Minute)
-	for instant := start; instant.Before(before); instant = instant.Add(time.Minute) {
-		local := instant.In(location)
-		if !bothFolds {
-			wallMinute := time.Date(local.Year(), local.Month(), local.Day(), local.Hour(), local.Minute(), 0, 0, time.UTC).Unix()
-			if seen[wallMinute] {
+	for minuteStart := start; minuteStart.Before(before); minuteStart = minuteStart.Add(time.Minute) {
+		for _, instant := range minuteCandidates(minuteStart, location) {
+			if !instant.Before(before) {
 				continue
 			}
-			seen[wallMinute] = true
-		}
-		if oracleMatches(fields, local) {
-			best = instant.UTC()
+			local := instant.In(location)
+			if local.Second() != 0 {
+				continue
+			}
+			if !bothFolds {
+				wallMinute := time.Date(local.Year(), local.Month(), local.Day(), local.Hour(), local.Minute(), 0, 0, time.UTC).Unix()
+				if seen[wallMinute] {
+					continue
+				}
+				seen[wallMinute] = true
+			}
+			if oracleMatches(fields, local) {
+				best = instant.UTC()
+			}
 		}
 	}
 	if best.IsZero() {

@@ -1,6 +1,7 @@
 package wallcron_test
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -57,6 +58,7 @@ func TestNextOracleSweep(t *testing.T) {
 		{"Australia/Lord_Howe", "* * * * *", time.Date(2026, 4, 3, 0, 0, 0, 0, utc)},
 		{"America/Goose_Bay", "* * * * *", time.Date(2010, 11, 6, 0, 0, 0, 0, utc)},
 		{"America/Goose_Bay", "30 23 * * *", time.Date(2010, 11, 6, 0, 0, 0, 0, utc)},
+		{"Europe/Paris", "0 0 * * *", time.Date(1890, 1, 1, 0, 0, 0, 0, utc)},
 	}
 	for _, tc := range cases {
 		for step := 0; step < 17; step++ {
@@ -121,7 +123,7 @@ func parseOracleField(t *testing.T, field string, lowBound, highBound int) oracl
 	return parsed
 }
 
-// oracleNext scans instants minute by minute from before the anchor
+// oracleNext scans wall-minute candidate instants from before the anchor
 // and returns the first matching firing instant strictly after it.
 // For a fixed-time schedule (neither minute nor hour field carries the
 // star bit) wall minutes already seen are remembered so a repeated
@@ -150,21 +152,73 @@ func oracleNext(t *testing.T, expression, timezone string, after time.Time) time
 	seen := make(map[int64]bool)
 	start := after.Add(-8 * time.Hour).Truncate(time.Minute)
 	end := after.Add(72 * time.Hour)
-	for instant := start; !instant.After(end); instant = instant.Add(time.Minute) {
-		local := instant.In(location)
-		if !bothFolds {
-			wallMinute := time.Date(local.Year(), local.Month(), local.Day(), local.Hour(), local.Minute(), 0, 0, time.UTC).Unix()
-			if seen[wallMinute] {
+	for minuteStart := start; !minuteStart.After(end); minuteStart = minuteStart.Add(time.Minute) {
+		for _, instant := range minuteCandidates(minuteStart, location) {
+			if instant.After(end) {
 				continue
 			}
-			seen[wallMinute] = true
-		}
-		if instant.After(after) && oracleMatches(fields, local) {
-			return instant.UTC()
+			local := instant.In(location)
+			if local.Second() != 0 {
+				continue
+			}
+			if !bothFolds {
+				wallMinute := time.Date(local.Year(), local.Month(), local.Day(), local.Hour(), local.Minute(), 0, 0, time.UTC).Unix()
+				if seen[wallMinute] {
+					continue
+				}
+				seen[wallMinute] = true
+			}
+			if instant.After(after) && oracleMatches(fields, local) {
+				return instant.UTC()
+			}
 		}
 	}
 	t.Fatalf("oracle found no occurrence of %q in %q after %s", expression, timezone, after)
 	return time.Time{}
+}
+
+// minuteCandidates returns the instants in the UTC minute starting at
+// minuteStart whose local second is zero: normally one, at a phase
+// set by the zone offset's seconds component (historical zones such
+// as Europe/Paris before 1911 align to UTC second 39). A transition
+// inside the minute can change the phase, so both the offset at the
+// minute's start and at its end contribute a candidate; callers
+// filter on local second zero, discarding any candidate a transition
+// invalidated.
+func minuteCandidates(minuteStart time.Time, location *time.Location) []time.Time {
+	phases := make(map[int]bool)
+	for _, probe := range []time.Time{minuteStart, minuteStart.Add(59 * time.Second)} {
+		_, offset := probe.In(location).Zone()
+		phases[(60-offset%60)%60] = true
+	}
+	candidates := make([]time.Time, 0, len(phases))
+	for phase := range phases {
+		candidates = append(candidates, minuteStart.Add(time.Duration(phase)*time.Second))
+	}
+	slices.SortFunc(candidates, func(a, b time.Time) int { return a.Compare(b) })
+	return candidates
+}
+
+// TestMinuteCandidatesTransitionMinute pins the two-phase path:
+// Europe/Paris dropped its +00:09:21 offset at 1911-03-10T23:50:39Z,
+// inside one UTC minute, so that minute contributes both the old
+// phase (second 39) and the new phase (second 0). The transition
+// instant itself already carries the new offset, so the phase-39
+// candidate lands at local second 39 and callers filter it out.
+func TestMinuteCandidatesTransitionMinute(t *testing.T) {
+	location, err := time.LoadLocation("Europe/Paris")
+	if err != nil {
+		t.Fatalf("LoadLocation: %v", err)
+	}
+	minuteStart := time.Date(1911, 3, 10, 23, 50, 0, 0, time.UTC)
+	want := []time.Time{minuteStart, minuteStart.Add(39 * time.Second)}
+	got := minuteCandidates(minuteStart, location)
+	if len(got) != len(want) || !got[0].Equal(want[0]) || !got[1].Equal(want[1]) {
+		t.Errorf("minuteCandidates(transition minute) = %v, want %v", got, want)
+	}
+	if local := got[1].In(location); local.Second() != 39 {
+		t.Errorf("phase-39 candidate local = %s, want second 39 under the new offset", local)
+	}
 }
 
 func oracleMatches(fields []oracleField, local time.Time) bool {

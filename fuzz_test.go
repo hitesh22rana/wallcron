@@ -11,6 +11,7 @@ import (
 // FuzzParse properties: Parse never panics on input; a parsed schedule
 // round-trips through Expression/Timezone to an Equal schedule with an
 // identical Canonical; Next is strictly after the anchor or zero;
+// Prev is strictly before the anchor and matching, or zero;
 // equivalence is reflexive and symmetric and agrees with
 // canonical-string equality; and package-level Canonical (catalog
 // only) succeeds exactly when the expression and timezone are valid,
@@ -62,6 +63,9 @@ func FuzzParse(f *testing.F) {
 		}
 		if next := schedule.Next(anchor); !next.IsZero() && !next.After(anchor) {
 			t.Fatalf("Next(%q, %q) = %s, want strictly after %s or zero", expression, timezone, next, anchor)
+		}
+		if prev := schedule.Prev(anchor); !prev.IsZero() && (!prev.Before(anchor) || !schedule.Matches(prev)) {
+			t.Fatalf("Prev(%q, %q) = %s, want a matching occurrence strictly before %s or zero", expression, timezone, prev, anchor)
 		}
 		other, err := wallcron.Parse(otherExpression, otherTimezone)
 		if err != nil {

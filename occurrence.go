@@ -51,12 +51,12 @@ import "time"
 // matching date, each evaluation re-deriving the zone rules for a
 // far-future year.
 func (s *Schedule) Next(after time.Time) time.Time {
-	return s.nextWithin(after, nextHorizonDays)
+	return s.nextWithin(after, horizonDays)
 }
 
 // nextWithin is Next with an explicit horizon in wall-date offsets, so
 // tests can pin the inclusive endpoint without a 400-year fixture.
-func (s *Schedule) nextWithin(after time.Time, horizonDays int) time.Time {
+func (s *Schedule) nextWithin(after time.Time, horizon int) time.Time {
 	s.mustValid()
 	reference := after.In(s.location)
 	year, month, day := reference.Date()
@@ -81,7 +81,7 @@ func (s *Schedule) nextWithin(after time.Time, horizonDays int) time.Time {
 	monthMask := s.fields[monthField].mask
 	var best time.Time
 	found := false
-	for offset <= horizonDays {
+	for offset <= horizon {
 		if found && !time.Date(year, month, day, 0, 0, 0, 0, time.UTC).Add(-24*time.Hour).Before(best) {
 			// Every candidate on this and later wall dates is at
 			// or after best (see the bound above), so best is the
@@ -121,6 +121,152 @@ func (s *Schedule) nextWithin(after time.Time, horizonDays int) time.Time {
 	// The horizon ended: best is the earliest candidate within it, or
 	// the zero time when none was found.
 	return best
+}
+
+// Prev returns the last occurrence strictly before before, in UTC, or
+// the zero time when the schedule has no occurrence within the search
+// horizon (PrevBefore reports that case as an error wrapping
+// ErrNoOccurrence). The zero instant itself is reserved as that absence
+// sentinel and never returned as an occurrence: the search skips it and
+// continues to the previous occurrence. Occurrences before it are
+// supported.
+//
+// The search mirrors Next in reverse: it walks wall-clock dates in
+// the schedule's timezone, starting one date later than the reference
+// time's local date, because a first-fold occurrence can belong to
+// that later date when the ambiguous interval crosses midnight
+// (America/Goose_Bay fell back 00:01 to 22:01 in 1988, so an
+// every-minute schedule anchored at the transition instant, local
+// 22:01 second-fold on the previous date, last fired at 00:00
+// first-fold on the next date). Gap and fold rules are
+// exactly Next's: gap wall times do not occur, ambiguous wall times
+// occur at both instants when the minute or hour field carries the star
+// bit, and at their earlier instant only when both fields are fixed.
+// The latest firing instant strictly before before wins; candidate
+// instants are compared as instants, not in wall order, because wall
+// order interleaves the folds. The search keeps the latest candidate
+// seen and continues until a wall date whose latest possible instant
+// cannot beat it: IANA offsets lie within a day of UTC, so no candidate
+// on a date starting (as UTC) at least two days before the best
+// candidate can follow it.
+func (s *Schedule) Prev(before time.Time) time.Time {
+	return s.prevWithin(before, horizonDays)
+}
+
+// prevWithin is Prev with an explicit horizon in wall-date offsets, so
+// tests can pin the inclusive endpoint without a 400-year fixture.
+func (s *Schedule) prevWithin(before time.Time, horizon int) time.Time {
+	s.mustValid()
+	reference := before.In(s.location)
+	year, month, day := reference.Date()
+	weekday := int(reference.Weekday())
+	// Always examine one later wall date first: a first-fold
+	// occurrence can belong to it while the anchor sits in the second
+	// fold of the previous evening, for fixed schedules too, unlike
+	// Next where only both-folds schedules need the earlier date.
+	next := time.Date(year, month, day+1, 0, 0, 0, 0, time.UTC)
+	year, month, day = next.Date()
+	weekday = (weekday + 1) % 7
+	offset := 1
+	monthMask := s.fields[monthField].mask
+	var best time.Time
+	found := false
+	for offset >= -horizon {
+		if found && prevDateExhausted(time.Date(year, month, day, 0, 0, 0, 0, time.UTC), best) {
+			return best
+		}
+		if monthMask&(1<<uint(month)) == 0 {
+			skip := day
+			offset -= skip
+			weekday = ((weekday-skip)%7 + 7) % 7
+			month--
+			if month < time.January {
+				month = time.December
+				year--
+			}
+			day = daysInMonth(year, int(month))
+			continue
+		}
+		if s.matchesDay(day, weekday) {
+			if instant, ok := s.prevOnDay(year, month, day, before); ok && (!found || instant.After(best)) {
+				best, found = instant, true
+			}
+		}
+		offset--
+		weekday = (weekday + 6) % 7
+		day--
+		if day < 1 {
+			month--
+			if month < time.January {
+				month = time.December
+				year--
+			}
+			day = daysInMonth(year, int(month))
+		}
+	}
+	return best
+}
+
+// prevDateExhausted reports whether no candidate on the wall date
+// starting at dayStart (a UTC container) or any earlier date can beat
+// best. A wall time w on that date at UTC offset o is the instant
+// dayStart+w-o, with w under 24h and IANA offsets within a day of UTC,
+// so every such candidate is before dayStart+48h. The bound is the
+// one the within-a-day offset invariant proves; tighter bounds happen
+// to agree on current catalog data (the most negative offset is
+// Asia/Manila's historical -15:56, and no fold at a comparably
+// negative offset lets an earlier date beat a later one past 36h),
+// but they would rest on those accidents of the data, not the
+// invariant, so the search keeps 48h.
+func prevDateExhausted(dayStart, best time.Time) bool {
+	return !dayStart.Add(48 * time.Hour).After(best)
+}
+
+// prevOnDay returns the latest occurrence on one matching wall-clock
+// date strictly before before, in UTC, applying the same segment and
+// fold rules as nextOnDay. On a single-segment date candidates ascend
+// with wall time, so scanning combinations in reverse finds the latest
+// first, and a date lying wholly at or after before needs no scan.
+func (s *Schedule) prevOnDay(year int, month time.Month, day int, before time.Time) (time.Time, bool) {
+	dayStart := time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
+	segments := dayOffsetSegments(dayStart, s.location)
+	if len(segments) == 1 &&
+		!dayStart.Add(-time.Duration(segments[0].offset)*time.Second).Before(before) {
+		return time.Time{}, false
+	}
+	bothFolds := s.bothFolds()
+	var best time.Time
+	found := false
+	hours := s.fields[hourField].values
+	minutes := s.fields[minuteField].values
+	for hi := len(hours) - 1; hi >= 0; hi-- {
+		for mi := len(minutes) - 1; mi >= 0; mi-- {
+			wall := dayStart.Add(time.Duration(hours[hi])*time.Hour + time.Duration(minutes[mi])*time.Minute)
+			for i := range segments {
+				candidate, ok := segmentCandidate(wall, segments, i)
+				if !ok {
+					continue
+				}
+				if isPrevCandidate(candidate, before, best, found) {
+					best, found = candidate, true
+					if len(segments) == 1 {
+						return best.UTC(), true
+					}
+				}
+				if !bothFolds {
+					break
+				}
+			}
+		}
+	}
+	return best.UTC(), found
+}
+
+// isPrevCandidate reports whether candidate is a supported occurrence
+// strictly before before that beats the best found so far. The zero
+// instant is the absence sentinel, never an occurrence.
+func isPrevCandidate(candidate, before, best time.Time, found bool) bool {
+	return !candidate.IsZero() && candidate.Before(before) && (!found || candidate.After(best))
 }
 
 // matchesDay reports whether a day-of-month/weekday pair in a selected

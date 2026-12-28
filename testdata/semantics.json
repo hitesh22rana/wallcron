@@ -4,13 +4,13 @@
   "catalogVersion": "2026f",
   "notes": [
     "Hand-authored fixtures. Never regenerate this file; generated expected values live in corpus.json and must not overwrite these.",
-    "kind=prev cases pin the Prev contract. The runner verifies the expected value with an independent instant-scan oracle.",
-    "Prev midnight-fold fixture: America/Goose_Bay fell back at 1988-10-30T02:01:00Z, from 00:01 local (-02:00, 1988-10-30) to 22:01 local (-04:00, 1988-10-29). For a both-folds every-minute schedule anchored strictly before 1988-10-30T02:01:00Z, the previous occurrence is 1988-10-30T02:00:00Z, whose local date (1988-10-30, 00:00 first fold) is later than the anchor local date (1988-10-29, 22:01 second fold). A reverse search that only examines wall dates at or before the anchor local date misses it: reverse search must account for later local dates whose first-fold instants precede the anchor, mirroring the forward search examining one earlier date.",
+    "kind=prev cases pin the Prev contract. The runner verifies the expected value with the library and an independent instant-scan oracle.",
+    "Prev midnight-fold fixture: America/Goose_Bay fell back at 1988-10-30T02:01:00Z, from 00:01 local (-02:00, 1988-10-30) to 22:01 local (-04:00, 1988-10-29). For a both-folds every-minute schedule anchored at 1988-10-30T02:01:00Z, the previous occurrence is 1988-10-30T02:00:00Z, whose local date (1988-10-30, 00:00 first fold) is later than the anchor local date (1988-10-29, 22:01 second fold). A reverse search that only examines wall dates at or before the anchor local date misses it: reverse search must account for later local dates whose first-fold instants precede the anchor, mirroring the forward search examining one earlier date.",
     "UTC fold-mode equality exception: 0 * * * * and 0 0-23 * * * are equal in UTC and unequal in Asia/Kolkata and America/New_York.",
     "Calendar-impossible predicates reduce to a single empty form per canonical timezone regardless of minute, hour and fold mode. All-gap satisfiable predicates are retained."
   ],
   "cases": [
-    {"name": "prev goose bay midnight fold later local date", "kind": "prev", "status": "deferred", "expression": "* * * * *", "timezone": "America/Goose_Bay", "before": "1988-10-30T02:01:00Z", "want": "1988-10-30T02:00:00Z"},
+    {"name": "prev goose bay midnight fold later local date", "kind": "prev", "expression": "* * * * *", "timezone": "America/Goose_Bay", "before": "1988-10-30T02:01:00Z", "want": "1988-10-30T02:00:00Z"},
     {"name": "next goose bay midnight fold second pass", "kind": "next", "expression": "* * * * *", "timezone": "America/Goose_Bay", "after": "1988-10-30T02:00:00Z", "want": "1988-10-30T02:01:00Z"},
     {"name": "utc fold mode equality exception", "kind": "canonicalEqual", "a": {"expression": "0 * * * *", "timezone": "UTC"}, "b": {"expression": "0 0-23 * * *", "timezone": "UTC"}},
     {"name": "kolkata fold mode distinct", "kind": "canonicalDistinct", "a": {"expression": "0 * * * *", "timezone": "Asia/Kolkata"}, "b": {"expression": "0 0-23 * * *", "timezone": "Asia/Kolkata"}},

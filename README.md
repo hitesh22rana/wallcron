@@ -43,8 +43,10 @@ var ErrNoOccurrence        // none within the search horizon
 func Parse(expression, timezone string) (*Schedule, error)
 func (s *Schedule) ValidateAt(after time.Time) error
 func (s *Schedule) Next(after time.Time) time.Time
+func (s *Schedule) Prev(before time.Time) time.Time
 func (s *Schedule) Matches(instant time.Time) bool
 func NextAfter(expression, timezone string, after time.Time) (time.Time, error)
+func PrevBefore(expression, timezone string, before time.Time) (time.Time, error)
 func (s *Schedule) Expression() string
 func (s *Schedule) Timezone() string
 func (s *Schedule) Location() *time.Location
@@ -68,7 +70,9 @@ exists, so stored, historical and impossible schedules all parse.
 Occurrence validation is explicit and anchored: `ValidateAt(after)` at
 your input-validation boundary, or `NextAfter` when you want the
 instant and the error together. `Next` returns the zero time when
-there is no occurrence within the horizon. `Matches` reports whether
+there is no occurrence within the horizon. `Prev` mirrors `Next` in
+reverse: the last occurrence strictly before its anchor, with
+`PrevBefore` as the parse-and-error form. `Matches` reports whether
 an instant is an occurrence, aligned by local wall time: its local
 second and nanosecond must be zero, so historical offsets with seconds
 still match, and the reserved zero instant never matches. The fold rule
@@ -158,11 +162,15 @@ Europe/Paris in 1890 is 23:50:39Z.
 
 ### Boundaries and horizon
 
-`Next` is strictly after its anchor; results are in UTC; compare with
-`time.Time.Equal`. The search examines wall dates from the anchor's
-local date (one earlier for both-folds schedules, whose second-fold
-occurrence can belong to the previous wall date) through the same local
-calendar date 146097 days (400 Gregorian years) later, inclusive.
+`Next` is strictly after its anchor and `Prev` strictly before its
+anchor; results are in UTC; compare with `time.Time.Equal`. The forward
+search examines wall dates from the anchor's local date (one earlier
+for both-folds schedules, whose second-fold occurrence can belong to
+the previous wall date) through the same local calendar date 146097
+days (400 Gregorian years) later, inclusive; the reverse search mirrors
+it (one later date first, whose first-fold occurrence can belong to
+the next wall date), through the same date 146097 days earlier,
+inclusive.
 `ErrNoOccurrence` means "none found within the horizon under the
 timezone rules available at runtime", not permanent impossibility for
 timezone-dependent schedules: February 30 is calendar-impossible, while
@@ -170,8 +178,8 @@ an all-gap schedule such as `* 2 1-7 10 */7` in Australia/Sydney is
 rule-dependent. Same sentinel, different cause. The zero instant
 (0001-01-01T00:00:00Z) is reserved as the absence sentinel and is
 outside the supported occurrence domain: it is never returned, the
-search skips it and continues to the next occurrence, and occurrences
-before it are supported.
+searches skip it and continue to the next or previous occurrence, and
+occurrences before it are supported.
 
 ### Equivalence and the canonical form
 
@@ -240,7 +248,7 @@ it from the pinned module version and drift-check the copy.
 ## Testing and fixtures
 
 - `testdata/semantics.json`: hand-authored fixtures, never
-  regenerated. Includes the deferred `Prev` midnight-fold fixture
+  regenerated. Includes the `Prev` midnight-fold fixture
   (America/Goose_Bay, 1988-10-30), verified by an independent
   instant-scan oracle.
 - `testdata/corpus.json`: generated agreement corpus with metadata
@@ -250,7 +258,8 @@ it from the pinned module version and drift-check the copy.
 - An independent brute-force oracle sweeps transition weekends across
   sub-hour, multi-hour, midnight and full-day shift zones.
 - Fuzz properties: parse never panics, round-trip identity, `Next`
-  strictly after, reflexive and symmetric equivalence agreeing with
+  strictly after, `Prev` strictly before and matching, reflexive and
+  symmetric equivalence agreeing with
   canonical-string equality.
 
 ## License

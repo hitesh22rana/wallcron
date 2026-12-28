@@ -1,14 +1,13 @@
 package wallcron_test
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
 	"os"
 	"testing"
 	"time"
 
 	"github.com/hitesh22rana/wallcron"
+	"github.com/hitesh22rana/wallcron/internal/strictjson"
 )
 
 type corpusFile struct {
@@ -39,10 +38,8 @@ func TestCorpus(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read corpus: %v", err)
 	}
-	var file corpusFile
-	decoder := json.NewDecoder(bytes.NewReader(contents))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&file); err != nil {
+	file, err := decodeCorpusFile(contents)
+	if err != nil {
 		t.Fatalf("parse corpus: %v", err)
 	}
 	if file.SchemaVersion != 1 || file.CanonicalVersion != "wc1" {
@@ -92,6 +89,36 @@ func TestCorpus(t *testing.T) {
 		}
 		if !next.Equal(want) {
 			t.Errorf("Next(%q, %q, %s) = %s, corpus %s", tc.Expression, tc.Timezone, tc.After, next.Format(time.RFC3339), tc.Next)
+		}
+	}
+}
+
+// decodeCorpusFile decodes the corpus strictly, like the semantics
+// fixture: unknown, duplicate and case-variant fields and trailing
+// data are errors.
+func decodeCorpusFile(contents []byte) (corpusFile, error) {
+	var file corpusFile
+	err := strictjson.Decode(contents, &file)
+	return file, err
+}
+
+// TestCorpusUnknownFieldRejected pins the strict decoding.
+func TestCorpusUnknownFieldRejected(t *testing.T) {
+	if _, err := decodeCorpusFile([]byte(`{"cases":[],"status":"deferred"}`)); err == nil {
+		t.Errorf("decodeCorpusFile with unknown status field succeeded, want error")
+	}
+	for _, suffix := range []string{"]", "}"} {
+		if _, err := decodeCorpusFile([]byte(`{"cases":[]}` + suffix)); err == nil {
+			t.Errorf("decodeCorpusFile with trailing %q succeeded, want error", suffix)
+		}
+	}
+	for name, contents := range map[string]string{
+		"duplicate field":    `{"cases":[],"cases":[]}`,
+		"case-variant field": `{"Cases":[]}`,
+		"trailing value":     `{"cases":[]} {"cases":[]}`,
+	} {
+		if _, err := decodeCorpusFile([]byte(contents)); err == nil {
+			t.Errorf("decodeCorpusFile with %s succeeded, want error", name)
 		}
 	}
 }

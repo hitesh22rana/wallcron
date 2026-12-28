@@ -40,6 +40,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/hitesh22rana/wallcron/internal/tzmanifest"
 )
 
 var profileFiles = []string{
@@ -53,22 +55,11 @@ var hostZones = map[string]bool{
 
 var utcZones = map[string]bool{"Etc/UTC": true, "Etc/GMT": true}
 
-const maxTimezoneLength = 64 // wallcron.MaxTimezoneLength
+const maxTimezoneLength = tzmanifest.MaxTimezoneLength
 
-type manifest struct {
-	Version   string      `json:"version"`
-	Profile   profile     `json:"profile"`
-	Canonical []string    `json:"canonical"`
-	Aliases   [][2]string `json:"aliases"`
-}
+type manifest = tzmanifest.Manifest
 
-type profile struct {
-	Source        string   `json:"source"`
-	Files         []string `json:"files"`
-	ExcludedFiles []string `json:"excludedFiles"`
-	Zic           string   `json:"zic"`
-	Notes         string   `json:"notes"`
-}
+type profile = tzmanifest.Profile
 
 func main() {
 	check := flag.Bool("check", false, "verify committed outputs are current; write nothing")
@@ -97,8 +88,8 @@ func run(check, tablesOnly bool, args []string) error {
 		if err != nil {
 			return err
 		}
-		var m manifest
-		if err := json.Unmarshal(contents, &m); err != nil {
+		m, err := parseManifest(contents)
+		if err != nil {
 			return fmt.Errorf("parse %s: %w", manifestPath, err)
 		}
 		outputs = map[string][]byte{tablesPath: renderTables(&m)}
@@ -149,6 +140,13 @@ func run(check, tablesOnly bool, args []string) error {
 		fmt.Println("wrote", path)
 	}
 	return nil
+}
+
+// parseManifest decodes the committed manifest through the shared
+// strict decoder and catalog invariants, so tables-only regeneration
+// cannot silently ignore a field or bless an invalid catalog.
+func parseManifest(contents []byte) (manifest, error) {
+	return tzmanifest.Parse(contents)
 }
 
 // repoRoot finds the module root by walking up from the working
@@ -214,7 +212,7 @@ func generate(sourceDir string) (manifest, error) {
 	if err != nil {
 		return manifest{}, err
 	}
-	return manifest{
+	m := manifest{
 		Version: version,
 		Profile: profile{
 			Source:        fmt.Sprintf("IANA tzdata %s (tzdata%s.tar.gz)", version, version),
@@ -228,7 +226,11 @@ func generate(sourceDir string) (manifest, error) {
 		},
 		Canonical: canonical,
 		Aliases:   aliases,
-	}, nil
+	}
+	if err := tzmanifest.Validate(&m); err != nil {
+		return manifest{}, err
+	}
+	return m, nil
 }
 
 func resolve(zones []string, links map[string]string) (canonical []string, aliases [][2]string, err error) {
@@ -310,9 +312,9 @@ func resolve(zones []string, links map[string]string) (canonical []string, alias
 	sort.Slice(aliases, func(i, j int) bool { return aliases[i][0] < aliases[j][0] })
 
 	// Case-insensitive resolution folds names through a lowercase map,
-	// so two names differing only by case must denote the same zone.
+	// so catalog names must be unique ignoring case.
 	byLower := make(map[string]string, len(canonical)+len(aliases))
-	record := func(name, target string) error {
+	record := func(name string) error {
 		if len(name) > maxTimezoneLength {
 			return fmt.Errorf("timezone name over the length bound: %s", name)
 		}
@@ -320,19 +322,19 @@ func resolve(zones []string, links map[string]string) (canonical []string, alias
 			return fmt.Errorf("host-dependent timezone in catalog: %s", name)
 		}
 		lower := strings.ToLower(name)
-		if previous, ok := byLower[lower]; ok && previous != target {
-			return fmt.Errorf("lowercase collision: %s denotes both %s and %s", lower, previous, target)
+		if previous, ok := byLower[lower]; ok {
+			return fmt.Errorf("lowercase collision: %s denotes both %s and %s", lower, previous, name)
 		}
-		byLower[lower] = target
+		byLower[lower] = name
 		return nil
 	}
 	for _, zone := range canonical {
-		if err := record(zone, zone); err != nil {
+		if err := record(zone); err != nil {
 			return nil, nil, err
 		}
 	}
 	for _, pair := range aliases {
-		if err := record(pair[0], pair[1]); err != nil {
+		if err := record(pair[0]); err != nil {
 			return nil, nil, err
 		}
 	}
