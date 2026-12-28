@@ -38,6 +38,9 @@ with code, fixtures and corpus:
   clock-independent but runtime timezone availability dependent.
   `CanonicalTimezone` and package-level `Canonical` consult the
   catalog only; identity never loads runtime rules.
+- `Matches` aligns by local wall time, not UTC: local second and
+  nanosecond must be zero, repeated wall times match both instants
+  only for star minute/hour, and the zero instant never matches.
 - `Parse` never reads the clock and never checks occurrence.
   Validation is explicit and anchored (`ValidateAt`, `NextAfter`).
 - Every method panics on a nil or zero `Schedule` receiver. On a

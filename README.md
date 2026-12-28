@@ -43,6 +43,7 @@ var ErrNoOccurrence        // none within the search horizon
 func Parse(expression, timezone string) (*Schedule, error)
 func (s *Schedule) ValidateAt(after time.Time) error
 func (s *Schedule) Next(after time.Time) time.Time
+func (s *Schedule) Matches(instant time.Time) bool
 func NextAfter(expression, timezone string, after time.Time) (time.Time, error)
 func (s *Schedule) Expression() string
 func (s *Schedule) Timezone() string
@@ -67,7 +68,12 @@ exists, so stored, historical and impossible schedules all parse.
 Occurrence validation is explicit and anchored: `ValidateAt(after)` at
 your input-validation boundary, or `NextAfter` when you want the
 instant and the error together. `Next` returns the zero time when
-there is no occurrence within the horizon.
+there is no occurrence within the horizon. `Matches` reports whether
+an instant is an occurrence, aligned by local wall time: its local
+second and nanosecond must be zero, so historical offsets with seconds
+still match, and the reserved zero instant never matches. The fold rule
+is the same as `Next`: both instants of a repeated wall time for star
+minute or hour fields, only the first when both are fixed.
 
 Store `Expression()` and `Timezone()` and re-`Parse` on load. The
 canonical form is an identity key, not a storage format, and canonical
