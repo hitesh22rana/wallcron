@@ -318,6 +318,13 @@ func TestTimezones(t *testing.T) {
 			t.Errorf("CanonicalTimezone(listed %q) = (%q, %v), want (%q, nil)", zone, got, err, zone)
 		}
 	}
+	// Two results held at once are independent: modifying one must
+	// not overwrite the other through shared backing storage.
+	first, second := wallcron.Timezones(), wallcron.Timezones()
+	first[0] = "Mars/Olympus"
+	if second[0] != "Africa/Abidjan" {
+		t.Errorf("second Timezones() result[0] = %q after modifying the first, want Africa/Abidjan (shared backing storage)", second[0])
+	}
 	// The result is a defensive copy: modifying it, including sorting
 	// it in reverse and overwriting entries, affects neither the
 	// catalog nor the next call.

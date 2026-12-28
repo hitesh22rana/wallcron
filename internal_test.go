@@ -415,7 +415,9 @@ func upperASCII(s string) string {
 // runtime timezone availability dependent; identity is not.
 func TestTimezoneUnavailableSentinel(t *testing.T) {
 	original := loadLocation
+	loads := 0
 	loadLocation = func(_ string) (*time.Location, error) {
+		loads++
 		return nil, errors.New("simulated missing zoneinfo")
 	}
 	defer func() { loadLocation = original }()
@@ -433,7 +435,15 @@ func TestTimezoneUnavailableSentinel(t *testing.T) {
 	if got, err := Canonical("0 9 * * *", "us/eastern"); err != nil || got != wantCanonical {
 		t.Errorf("Canonical with unavailable runtime data = (%q, %v), want catalog-only identity", got, err)
 	}
+	// Catalog-only operations must not even attempt a runtime
+	// lookup, ignored failure included.
+	if loads != 0 {
+		t.Errorf("catalog-only operations attempted %d runtime timezone loads, want 0", loads)
+	}
 	_, err := Parse("0 9 * * *", "America/New_York")
+	if loads == 0 {
+		t.Error("Parse attempted no runtime timezone load, want the loader seam exercised")
+	}
 	if !errors.Is(err, ErrTimezoneUnavailable) {
 		t.Errorf("Parse with unavailable runtime data error = %v, want ErrTimezoneUnavailable", err)
 	}

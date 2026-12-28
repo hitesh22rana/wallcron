@@ -115,6 +115,11 @@ func TestParseRejects(t *testing.T) {
 		"duplicate excluded":    mutate(`"excludedFiles":["backzone"]`, `"excludedFiles":["backzone","BACKZONE"]`),
 		"unsorted canonical":    mutate(`"Africa/Abidjan","Asia/Kolkata"`, `"Asia/Kolkata","Africa/Abidjan"`),
 		"unsorted aliases":      mutate(`[["Africa/Accra","Africa/Abidjan"],["Asia/Calcutta","Asia/Kolkata"]]`, `[["Asia/Calcutta","Asia/Kolkata"],["Africa/Accra","Africa/Abidjan"]]`),
+		// Later inversions: the first pair is ordered, so a validator
+		// checking only that pair would accept these.
+		"unsorted canonical later": mutate(`"Asia/Kolkata","UTC"]`, `"UTC","Asia/Kolkata"]`),
+		"unsorted aliases later": mutate(`[["Africa/Accra","Africa/Abidjan"],["Asia/Calcutta","Asia/Kolkata"]]`,
+			`[["Africa/Accra","Africa/Abidjan"],["US/Eastern","UTC"],["Asia/Calcutta","Asia/Kolkata"]]`),
 	} {
 		if _, err := Parse([]byte(contents)); err == nil {
 			t.Errorf("Parse with %s succeeded, want error", name)
