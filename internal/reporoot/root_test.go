@@ -37,7 +37,7 @@ func TestFindSkipsLookalikeModule(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module github.com/hitesh22rana/wallcron\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module (\n\tgithub.com/hitesh22rana/wallcron\n)\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := Find(); err != nil || got != root {
@@ -59,6 +59,28 @@ func TestIsWallcronModule(t *testing.T) {
 		{"module example.com/other // module " + path, false},
 		{"module " + path + " extra", false},
 		{"module \"" + path, false},
+		{"module (\n\t" + path + "\n)\n\ngo 1.23\n", true},
+		{"module( // root\r\n\t\"" + path + "\" // root\r\n) // done\r\n", true},
+		{"module (\n\texample.com/other\n)", false},
+		{"module (\n\t" + path + "-other\n)", false},
+		{"module (\n)", false},
+		{"module (\n\t" + path + "\n", false},
+		{"module (\n\t" + path + " extra\n)", false},
+		{"module (\n\t" + path + "\n\t" + path + "\n)", false},
+		{"module (\n\n\t// root\n\t" + path + "\n)", true},
+		{"module (\n\t" + path + "\n) extra", false},
+		{"module (\n)\nmodule " + path, true},
+		{"module (\n)\nmodule example.com/other", false},
+		{"module (\n)\nmodule (\n\t" + path + "\n)", true},
+		{"require (\n\tmodule v1.0.0\n)\nmodule " + path, true},
+		{"require (\n\tmodule " + path + "\n)\nmodule example.com/other", false},
+		{"exclude(\n\tmodule v1.0.0\n)\nmodule (\n\t" + path + "\n)", true},
+		{"module ()\nmodule " + path, true},
+		{"module()\nmodule " + path, true},
+		{"module ( )\nmodule " + path, true},
+		{"module ()\nmodule example.com/other", false},
+		{"module( )\nmodule " + path, true},
+		{"require ()\nmodule " + path, true},
 		{"go 1.23", false},
 	} {
 		if got := isWallcronModule(tc.contents); got != tc.want {
