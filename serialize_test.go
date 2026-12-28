@@ -3,8 +3,10 @@ package wallcron_test
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hitesh22rana/wallcron"
 )
@@ -180,10 +182,14 @@ func TestScheduleUnmarshalRejects(t *testing.T) {
 		{"host timezone", `{"expression":"@daily","timezone":"Local"}`, wallcron.ErrInvalidTimezone},
 	} {
 		t.Run("json/"+tc.name, func(t *testing.T) {
+			anchor := time.Date(2026, 12, 28, 0, 0, 0, 0, time.UTC)
+			wantNextN := valid.NextN(anchor, 10)
 			loaded := *valid
 			err := loaded.UnmarshalJSON([]byte(tc.input))
 			assertExactlyOneSentinel(t, err, tc.want)
-			if loaded.Expression() != valid.Expression() || loaded.Timezone() != valid.Timezone() || loaded.String() != valid.String() {
+			if loaded.Expression() != valid.Expression() || loaded.Timezone() != valid.Timezone() || loaded.String() != valid.String() ||
+				loaded.Canonical() != valid.Canonical() || loaded.Location() != valid.Location() ||
+				!slices.EqualFunc(loaded.NextN(anchor, 10), wantNextN, time.Time.Equal) {
 				t.Errorf("failed UnmarshalJSON changed receiver to %v, want %v unchanged", &loaded, valid)
 			}
 		})
@@ -206,10 +212,14 @@ func TestScheduleUnmarshalRejects(t *testing.T) {
 		{"host timezone", `@daily @ Local`, wallcron.ErrInvalidTimezone},
 	} {
 		t.Run("text/"+tc.name, func(t *testing.T) {
+			anchor := time.Date(2026, 12, 28, 0, 0, 0, 0, time.UTC)
+			wantNextN := valid.NextN(anchor, 10)
 			loaded := *valid
 			err := loaded.UnmarshalText([]byte(tc.input))
 			assertExactlyOneSentinel(t, err, tc.want)
-			if loaded.Expression() != valid.Expression() || loaded.Timezone() != valid.Timezone() || loaded.String() != valid.String() {
+			if loaded.Expression() != valid.Expression() || loaded.Timezone() != valid.Timezone() || loaded.String() != valid.String() ||
+				loaded.Canonical() != valid.Canonical() || loaded.Location() != valid.Location() ||
+				!slices.EqualFunc(loaded.NextN(anchor, 10), wantNextN, time.Time.Equal) {
 				t.Errorf("failed UnmarshalText changed receiver to %v, want %v unchanged", &loaded, valid)
 			}
 		})
@@ -299,11 +309,32 @@ func TestScheduleUnmarshalSuccessPaths(t *testing.T) {
 	if loaded.Expression() != "@daily" || loaded.Timezone() != "UTC" {
 		t.Errorf("load over valid = %v, want @daily @ UTC", loaded)
 	}
+	anchor := time.Date(2026, 12, 28, 0, 0, 0, 0, time.UTC)
+	freshDaily, err := wallcron.Parse("@daily", "UTC")
+	if err != nil {
+		t.Fatalf("Parse fresh daily: %v", err)
+	}
+	if !loaded.Equal(freshDaily) || loaded.Canonical() != freshDaily.Canonical() {
+		t.Errorf("canonical after JSON overwrite = %s, want %s", loaded.Canonical(), freshDaily.Canonical())
+	}
+	if got, want := loaded.Next(anchor), time.Date(2026, 12, 29, 0, 0, 0, 0, time.UTC); !got.Equal(want) {
+		t.Errorf("Next after JSON overwrite = %v, want %v (stale fields?)", got, want)
+	}
 	if err = loaded.UnmarshalText([]byte(" @hourly @  Asia/Kolkata ")); err != nil {
 		t.Fatalf("UnmarshalText padded: %v", err)
 	}
 	if loaded.Expression() != "@hourly" || loaded.Timezone() != "Asia/Kolkata" {
 		t.Errorf("text load over valid = %v, want @hourly @ Asia/Kolkata", loaded)
+	}
+	fresh, err := wallcron.Parse("@hourly", "Asia/Kolkata")
+	if err != nil {
+		t.Fatalf("Parse fresh: %v", err)
+	}
+	if !loaded.Equal(fresh) || loaded.Canonical() != fresh.Canonical() {
+		t.Errorf("canonical after text overwrite = %s, want %s", loaded.Canonical(), fresh.Canonical())
+	}
+	if got, want := loaded.Next(anchor), fresh.Next(anchor); !got.Equal(want) {
+		t.Errorf("Next after text overwrite = %v, want %v (stale fields?)", got, want)
 	}
 
 	var allocated *wallcron.Schedule

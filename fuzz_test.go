@@ -3,6 +3,7 @@ package wallcron_test
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -186,6 +187,8 @@ func FuzzUnmarshalSchedule(f *testing.F) {
 			{"json", func(s *wallcron.Schedule) error { return s.UnmarshalJSON(data) }},
 			{"text", func(s *wallcron.Schedule) error { return s.UnmarshalText(data) }},
 		} {
+			anchor := time.Date(2026, 12, 28, 0, 0, 0, 0, time.UTC)
+			wantNextN := valid.NextN(anchor, 10)
 			loaded := *valid
 			err := tc.load(&loaded)
 			if err != nil {
@@ -199,7 +202,9 @@ func FuzzUnmarshalSchedule(f *testing.F) {
 					t.Fatalf("%s load(%q) error = %v, wraps %d sentinels, want exactly one", tc.name, data, err, wrapped)
 				}
 				if loaded.Expression() != valid.Expression() || loaded.Timezone() != valid.Timezone() ||
-					loaded.String() != valid.String() || loaded.Canonical() != valid.Canonical() {
+					loaded.String() != valid.String() || loaded.Canonical() != valid.Canonical() ||
+					loaded.Location() != valid.Location() ||
+					!slices.EqualFunc(loaded.NextN(anchor, 10), wantNextN, time.Time.Equal) {
 					t.Fatalf("failed %s load(%q) changed receiver to %v, want %v", tc.name, data, &loaded, valid)
 				}
 				continue
