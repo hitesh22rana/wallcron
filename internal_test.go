@@ -468,7 +468,7 @@ func TestTimezoneUnavailableSentinel(t *testing.T) {
 			t.Errorf("Parse unavailable error %v also wraps %v, want exactly one sentinel", err, sentinel)
 		}
 	}
-	// Loading goes through Parse, so it fails the same way and
+	// Loading goes through ParseWithOptions, so it fails the same way and
 	// leaves the receiver unchanged.
 	var loaded Schedule
 	loadErr := loaded.UnmarshalJSON([]byte(`{"expression":"0 9 * * *","timezone":"America/New_York"}`))

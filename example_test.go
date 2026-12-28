@@ -143,3 +143,18 @@ func ExampleSchedule_MarshalJSON() {
 	// {"expression":"30 9 * * MON-FRI","timezone":"Asia/Kolkata"}
 	// true 30 9 * * MON-FRI @ Asia/Kolkata
 }
+
+func ExampleParseWithOptions() {
+	// 2026-03-08 in America/New_York springs forward over 02:30.
+	// GapShiftForward moves it to 03:30 EDT instead of skipping the day.
+	schedule, err := wallcron.ParseWithOptions("30 2 * * *", "America/New_York",
+		wallcron.Options{Gap: wallcron.GapShiftForward})
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(schedule.Next(time.Date(2026, 3, 7, 12, 0, 0, 0, time.UTC)).Format(time.RFC3339))
+	fmt.Println(schedule.String())
+	// Output:
+	// 2026-03-08T07:30:00Z
+	// 30 2 * * * @ America/New_York gap=shift-forward
+}

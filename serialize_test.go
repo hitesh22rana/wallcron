@@ -12,7 +12,7 @@ import (
 )
 
 // TestScheduleJSONRoundTrip pins the wire form and that loading goes
-// through Parse: expression spelling and descriptors are preserved,
+// through ParseWithOptions: expression spelling and descriptors are preserved,
 // timezone aliases canonicalize, and impossible schedules round-trip
 // because Parse never checks occurrence.
 func TestScheduleJSONRoundTrip(t *testing.T) {
