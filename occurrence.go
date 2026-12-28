@@ -89,27 +89,19 @@ func (s *Schedule) nextWithin(after time.Time, horizon int) time.Time {
 			// best in instant order have already been compared.
 			return best
 		}
+		lastDay := daysInMonth(year, int(month))
+		step := 1
 		if monthMask&(1<<uint(month)) == 0 {
-			skip := daysInMonth(year, int(month)) - day + 1
-			offset += skip
-			weekday = (weekday + skip) % 7
-			day = 1
-			month++
-			if month > time.December {
-				month = time.January
-				year++
-			}
-			continue
-		}
-		if s.matchesDay(day, weekday) {
+			step = lastDay - day + 1
+		} else if s.matchesDay(day, weekday) {
 			if instant, ok := s.nextOnDay(year, month, day, after); ok && (!found || instant.Before(best)) {
 				best, found = instant, true
 			}
 		}
-		offset++
-		weekday = (weekday + 1) % 7
-		day++
-		if day > daysInMonth(year, int(month)) {
+		offset += step
+		weekday = (weekday + step) % 7
+		day += step
+		if day > lastDay {
 			day = 1
 			month++
 			if month > time.December {
