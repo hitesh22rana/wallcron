@@ -1,8 +1,6 @@
 package wallcron_test
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
 	"os"
 	"testing"
@@ -39,10 +37,8 @@ func TestCorpus(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read corpus: %v", err)
 	}
-	var file corpusFile
-	decoder := json.NewDecoder(bytes.NewReader(contents))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&file); err != nil {
+	file, err := decodeCorpusFile(contents)
+	if err != nil {
 		t.Fatalf("parse corpus: %v", err)
 	}
 	if file.SchemaVersion != 1 || file.CanonicalVersion != "wc1" {
@@ -92,6 +88,26 @@ func TestCorpus(t *testing.T) {
 		}
 		if !next.Equal(want) {
 			t.Errorf("Next(%q, %q, %s) = %s, corpus %s", tc.Expression, tc.Timezone, tc.After, next.Format(time.RFC3339), tc.Next)
+		}
+	}
+}
+
+// decodeCorpusFile decodes the corpus strictly, like the semantics
+// fixture: unknown fields and trailing data are errors.
+func decodeCorpusFile(contents []byte) (corpusFile, error) {
+	var file corpusFile
+	err := decodeStrictJSON(contents, &file)
+	return file, err
+}
+
+// TestCorpusUnknownFieldRejected pins the strict decoding.
+func TestCorpusUnknownFieldRejected(t *testing.T) {
+	if _, err := decodeCorpusFile([]byte(`{"cases":[],"status":"deferred"}`)); err == nil {
+		t.Errorf("decodeCorpusFile with unknown status field succeeded, want error")
+	}
+	for _, suffix := range []string{"]", "}"} {
+		if _, err := decodeCorpusFile([]byte(`{"cases":[]}` + suffix)); err == nil {
+			t.Errorf("decodeCorpusFile with trailing %q succeeded, want error", suffix)
 		}
 	}
 }

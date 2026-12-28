@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"strings"
 	"testing"
@@ -92,15 +93,24 @@ func TestSemanticsFixtures(t *testing.T) {
 // "status") cannot be silently ignored by an older test harness.
 func decodeSemanticsFile(contents []byte) (semanticsFile, error) {
 	var file semanticsFile
+	err := decodeStrictJSON(contents, &file)
+	return file, err
+}
+
+// decodeStrictJSON decodes exactly one JSON value: unknown fields
+// and any trailing data are errors. The trailing check requires
+// io.EOF from a second decode, since Decoder.More reports false
+// for a stray closing delimiter.
+func decodeStrictJSON[T any](contents []byte, file *T) error {
 	decoder := json.NewDecoder(bytes.NewReader(contents))
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&file); err != nil {
-		return file, err
+	if err := decoder.Decode(file); err != nil {
+		return err
 	}
-	if decoder.More() {
-		return file, errors.New("trailing data after semantics fixture JSON")
+	if err := decoder.Decode(new(any)); !errors.Is(err, io.EOF) {
+		return errors.New("trailing data after JSON")
 	}
-	return file, nil
+	return nil
 }
 
 // TestSemanticsFixtureUnknownFieldRejected pins the strict decoding.
@@ -110,6 +120,11 @@ func TestSemanticsFixtureUnknownFieldRejected(t *testing.T) {
 	}
 	if _, err := decodeSemanticsFile([]byte(`{"cases":[]} {"cases":[]}`)); err == nil {
 		t.Errorf("decodeSemanticsFile with trailing JSON succeeded, want error")
+	}
+	for _, suffix := range []string{"]", "}"} {
+		if _, err := decodeSemanticsFile([]byte(`{"cases":[]}` + suffix)); err == nil {
+			t.Errorf("decodeSemanticsFile with trailing %q succeeded, want error", suffix)
+		}
 	}
 }
 
