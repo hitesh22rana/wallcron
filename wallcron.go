@@ -29,10 +29,12 @@
 // resolution, never reads the clock, and never checks that an occurrence
 // exists, so stored, historical and impossible schedules all parse.
 // Occurrence validation is explicit and anchored: ValidateAt and
-// NextAfter. Prev mirrors Next in reverse, and Matches reports
-// whether an instant is an occurrence, by local wall time. Timezone
-// names are resolved against the built-in catalog
-// (see TimezoneCatalogVersion), which bounds identifiers only; the
+// NextAfter. Prev mirrors Next in reverse, NextN and Between
+// iterate occurrences forward as repeated Next (Between lazily, over
+// (start, end]), and Matches reports whether an instant is an
+// occurrence, by local wall time. Timezone names are resolved against
+// the built-in catalog (see TimezoneCatalogVersion), which bounds
+// identifiers only; the
 // transition rules themselves come from the runtime timezone database.
 // Parse is therefore clock-independent but runtime timezone availability
 // dependent: a catalog name the runtime cannot load fails with

@@ -67,6 +67,8 @@ func TestZeroAndNilSchedulePanic(t *testing.T) {
 		methods := map[string]func(){
 			"Next":       func() { _ = schedule.Next(after) },
 			"Prev":       func() { _ = schedule.Prev(after) },
+			"NextN":      func() { _ = schedule.NextN(after, 3) },
+			"Between":    func() { _ = schedule.Between(after, after.Add(time.Hour)) },
 			"Matches":    func() { _ = schedule.Matches(after) },
 			"ValidateAt": func() { _ = schedule.ValidateAt(after) }, //nolint:errcheck // panic expected before any error return
 			"Expression": func() { _ = schedule.Expression() },

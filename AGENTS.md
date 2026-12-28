@@ -44,6 +44,13 @@ with code, fixtures and corpus:
 - `Matches` aligns by local wall time, not UTC: local second and
   nanosecond must be zero, repeated wall times match both instants
   only for star minute/hour, and the zero instant never matches.
+- `NextN` and `Between` are repeated `Next`: the horizon applies per
+  step, not to the whole result. `Between` is a lazy `iter.Seq` over
+  `(start, end]`, empty when `end <= start`, re-rangeable, and
+  breaking stops the search. `NextN` returns fewer than `n` at the
+  horizon, an empty non-nil slice for `n <= 0`, and never allocates
+  in proportion to `n` up front. Both panic on a nil or zero
+  receiver at call time, even for arguments that would be empty.
 - `Parse` never reads the clock and never checks occurrence.
   Validation is explicit and anchored (`ValidateAt`, `NextAfter`).
 - Every method panics on a nil or zero `Schedule` receiver. On a
@@ -83,7 +90,8 @@ with code, fixtures and corpus:
   govulncheck release. Keep both pins on their latest releases.
 - No em dashes anywhere: code, comments, docs, commit messages.
 - Avoid Go features above the 1.23 floor in the core package (no
-  `b.Loop`, no `iter` without a deliberate decision).
+  `b.Loop`). `iter.Seq` is the deliberate 1.23 feature in use, for
+  `Between`.
 
 ## Releases
 

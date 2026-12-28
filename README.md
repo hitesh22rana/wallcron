@@ -44,6 +44,8 @@ func Parse(expression, timezone string) (*Schedule, error)
 func (s *Schedule) ValidateAt(after time.Time) error
 func (s *Schedule) Next(after time.Time) time.Time
 func (s *Schedule) Prev(before time.Time) time.Time
+func (s *Schedule) NextN(after time.Time, n int) []time.Time
+func (s *Schedule) Between(start, end time.Time) iter.Seq[time.Time]
 func (s *Schedule) Matches(instant time.Time) bool
 func NextAfter(expression, timezone string, after time.Time) (time.Time, error)
 func PrevBefore(expression, timezone string, before time.Time) (time.Time, error)
@@ -78,6 +80,28 @@ second and nanosecond must be zero, so historical offsets with seconds
 still match, and the reserved zero instant never matches. The fold rule
 is the same as `Next`: both instants of a repeated wall time for star
 minute or hour fields, only the first when both are fixed.
+
+`NextN(after, n)` returns the first `n` occurrences strictly after
+`after`, ascending in UTC, and `Between(start, end)` returns a lazy
+`iter.Seq[time.Time]` over the occurrences in `(start, end]`: strictly
+after `start`, at or before `end`, empty when `end` is not after
+`start`. Both are repeated `Next`, so the gap, fold, horizon and
+reserved zero instant rules are exactly `Next`'s, and the horizon
+applies per step rather than to the whole result: 401 yearly
+occurrences span more than one horizon, while a step that finds no
+occurrence within the horizon ends the result there, even if `end`
+lies further out. `NextN` with `n <= 0` returns an empty slice, fewer
+than `n` when the occurrences run out, and never allocates in
+proportion to `n` up front; the result does eventually allocate in
+proportion to the occurrences returned, so bound `n` yourself on a
+schedule that keeps occurring. Each step of either method costs a
+`Next` search, so dense iteration costs that per occurrence.
+`Between` searches nothing until it is ranged over, computes each
+occurrence on demand, and stops searching when the range breaks, so
+a wide window costs only what is consumed plus at most one lookahead
+search past the end (none when the exact end is yielded). It can be
+ranged over again, each range starting fresh. A nil or zero
+receiver panics at call time for both, like every method.
 
 Store `Expression()` and `Timezone()` and re-`Parse` on load. The
 canonical form is an identity key, not a storage format, and canonical
@@ -163,9 +187,12 @@ Europe/Paris in 1890 is 23:50:39Z.
 ### Boundaries and horizon
 
 `Next` is strictly after its anchor and `Prev` strictly before its
-anchor; results are in UTC; compare with `time.Time.Equal`. The forward
-search examines wall dates from the anchor's local date (one earlier
-for both-folds schedules, whose second-fold occurrence can belong to
+anchor; results are in UTC; compare with `time.Time.Equal`. `NextN`
+inherits the forward bound at every step, and `Between` is
+`(start, end]`, so an occurrence exactly at `end` is included and one
+exactly at `start` is not. The forward search examines wall dates
+from the anchor's local date (one earlier for both-folds schedules,
+whose second-fold occurrence can belong to
 the previous wall date) through the same local calendar date 146097
 days (400 Gregorian years) later, inclusive; the reverse search mirrors
 it (one later date first, whose first-fold occurrence can belong to
@@ -258,9 +285,9 @@ it from the pinned module version and drift-check the copy.
 - An independent brute-force oracle sweeps transition weekends across
   sub-hour, multi-hour, midnight and full-day shift zones.
 - Fuzz properties: parse never panics, round-trip identity, `Next`
-  strictly after, `Prev` strictly before and matching, reflexive and
-  symmetric equivalence agreeing with
-  canonical-string equality.
+  strictly after, `Prev` strictly before and matching, `NextN` and
+  `Between` agreeing with `Next` and `Matches`, reflexive and
+  symmetric equivalence agreeing with canonical-string equality.
 
 ## License
 
