@@ -195,8 +195,10 @@ v1 is a stability commitment under semantic versioning; the README
 classifies patch, minor and major changes. Within the v1 line: no
 exported API removal or rename, no removing, renaming or retyping an
 exported struct field, no exported field added to `Schedule`, no
-signature, underlying-type, constant-typedness or method-receiver
-(value versus pointer) change, no new mutable exported variable
+signature, underlying-type (other than appending a field to
+`Options` or `Fields` as permitted below), constant-typedness or
+method-receiver (value versus pointer) change, no new mutable
+exported variable
 other than a sentinel error, no method added to an existing type,
 where not already present, in the encoding, formatting or logging
 families (`String`, `Format`, `GoString`, `Error`, any `Marshal*`
@@ -254,8 +256,13 @@ readers load the marshaled form, while a schedule whose canonical
 name is new to an older reader is rejected by it), and new
 `data/timezones.json` fields that consumer decoders must ignore
 when unknown. Struct evolution is source-compatible only, for keyed
-literals: `reflect.DeepEqual`, reflection, `fmt` output and direct
-encoding of `Options` or `Fields` are not promised, and neither is
+literals: appending a field necessarily changes that struct's
+underlying type and is exempt from the underlying-type rule above;
+`reflect.DeepEqual`, reflection, `fmt` output, direct encoding of
+`Options` or `Fields`, and reliance on their exact structural
+identity, including assignment or conversion to or from an
+independently declared matching struct type, are not promised, and
+neither is
 relying on a type not satisfying some other optional interface
 outside the families above. The dependency promise covers `go.mod`
 only; Makefile-pinned tools and the archive script's

@@ -73,9 +73,14 @@ every change before implementing it:
   snapshot fields, which may be non-zero for existing schedules,
   with existing fields keeping order, type and tags and no
   unexported fields added to either (struct evolution is
-  source-compatible only, for keyed literals; `reflect.DeepEqual`,
-  reflection, `fmt` output and direct encoding of `Options` or
-  `Fields` are not promised, and the stored
+  source-compatible only, for keyed literals; appending a field
+  necessarily changes that struct's underlying type and is the
+  permitted minor evolution, exempt from the major underlying-type
+  rule below; `reflect.DeepEqual`, reflection, `fmt` output, direct
+  encoding of `Options` or `Fields`, and reliance on their exact
+  structural identity, including assignment or conversion to or
+  from an independently declared matching struct type, are not
+  promised, and the stored
   `Expression`/`Timezone`/`Options` triple means Go values reparsed
   with `ParseWithOptions`, not a JSON encoding of `Options`);
   appended policy constants that only take effect when explicitly
@@ -115,8 +120,10 @@ every change before implementing it:
 - Major (a `/v2` module, never a v1 release): removing or renaming
   exported API; removing, renaming or retyping an exported struct
   field, or adding an exported field to `Schedule`; changing a
-  signature, a type's underlying type, a constant between typed and
-  untyped, or a method receiver between value and pointer; adding a
+  signature, a type's underlying type other than by appending a
+  field to `Options` or `Fields` as permitted above, a constant
+  between typed and untyped, or a method receiver between value and
+  pointer; adding a
   new mutable exported variable other than a sentinel error; adding
   a method to an existing type, where not already present, in the
   encoding, formatting or logging families (`String`, `Format`,

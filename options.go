@@ -91,11 +91,15 @@ func (p GapPolicy) String() string {
 // append fields, always opt-in with a zero value that preserves
 // current behavior, existing fields keep their order, type and
 // tags, no unexported fields are added, and Options stays
-// comparable. That evolution is source-compatible only:
-// reflect.DeepEqual, reflection, fmt output and direct encoding of
-// an Options value are not promised, and a direct encoding is not a
-// storage form; store the marshaled Schedule, or Expression,
-// Timezone and Options as Go values reparsed with ParseWithOptions.
+// comparable. That evolution is source-compatible only: appending
+// a field necessarily changes the underlying type, and
+// reflect.DeepEqual, reflection, fmt output, direct encoding of an
+// Options value, and reliance on its exact structural identity,
+// including assignment or conversion to or from an independently
+// declared matching struct type, are not promised, and a direct
+// encoding is not a storage form; store the marshaled Schedule, or
+// Expression, Timezone and Options as Go values reparsed with
+// ParseWithOptions.
 type Options struct {
 	Fold FoldPolicy
 	Gap  GapPolicy

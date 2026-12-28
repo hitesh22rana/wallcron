@@ -115,15 +115,22 @@
 // log/slog.LogValuer, Value or Scan for database/sql/driver.Valuer
 // and sql.Scanner, or IsZero for omitzero). Removing, renaming or
 // retyping an exported struct field, changing a type's underlying
-// type, changing a constant between typed and untyped, or changing
-// a method receiver between value and pointer is a major version.
+// type other than by appending a field to Options or Fields as
+// permitted below, changing a constant between typed and untyped,
+// or changing a method receiver between value and pointer is a
+// major version.
 // Relying on a type not satisfying some other optional interface is
 // not promised. New Options and Fields fields are only appended,
 // existing fields keep order, type and tags, and no unexported
 // fields are added to either; construct both with field names, not
-// positionally. Struct evolution is source-compatible only:
-// reflect.DeepEqual, reflection, fmt output and direct encoding of
-// Options or Fields are not promised, and the stored
+// positionally. Appending a field necessarily changes that
+// struct's underlying type and is the permitted minor evolution,
+// exempt from the underlying-type rule above. Struct evolution is
+// source-compatible only: reflect.DeepEqual, reflection, fmt
+// output, direct encoding of Options or Fields, and reliance on
+// their exact structural identity, including assignment or
+// conversion to or from an independently declared matching struct
+// type, are not promised, and the stored
 // Expression/Timezone/Options triple means Go values reparsed with
 // ParseWithOptions, not a JSON encoding of Options. A new Options
 // field is opt-in with a zero value that preserves current behavior

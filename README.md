@@ -518,10 +518,13 @@ ones named here: dot-imports, embedding `Schedule`, `Options`, `Fields`
 or the policy types in a struct of your own, exhaustive switches over
 policy values or sentinel errors, reassigning the sentinel error
 variables, positional (unkeyed) `Options` or `Fields` literals, and
-relying on `reflect.DeepEqual`, reflection, `fmt` output or a direct
-encoding (JSON or otherwise) of an `Options` or `Fields` value are
-outside the promise, since an addition in a minor release can collide
-with or change each of those. So is relying on a type not satisfying
+relying on `reflect.DeepEqual`, reflection, `fmt` output, a direct
+encoding (JSON or otherwise) of an `Options` or `Fields` value, or
+the exact structural identity of `Options` or `Fields` (including
+assigning or converting either to or from an independently declared
+struct type with matching fields) are outside the promise, since an
+addition in a minor release can collide with or change each of
+those. So is relying on a type not satisfying
 some other optional interface, beyond the encoding, formatting and
 logging families named below: a minor release may add a method that
 makes an existing type satisfy such an interface.
@@ -534,7 +537,11 @@ makes an existing type satisfy such an interface.
   `Options` and expected `Fields` values with field names (keyed
   literals), not positionally. New struct fields are only ever
   appended: existing fields keep their order, type and tags, and no
-  unexported fields are added to `Options` or `Fields`. A new
+  unexported fields are added to `Options` or `Fields`. Appending a
+  field necessarily changes that struct's underlying type; that
+  specific change is the permitted minor evolution above, not the
+  major-version underlying-type change below, which covers every
+  other type and every other underlying-type change to these two. A new
   `Options` field is opt-in and its zero value preserves current
   behaviour, and `Options` stays comparable so it remains usable as a
   map key; a new `Fields` field may be non-zero for schedules that
@@ -728,8 +735,10 @@ What this does not promise:
 Anything outside these guarantees and the bug-fix and security
 exceptions above, removing, renaming or retyping an exported struct
 field, adding an exported field to `Schedule`, changing a type's
-underlying type, changing a constant between typed and untyped,
-changing a method receiver between value and pointer, adding a
+underlying type other than by appending a field to `Options` or
+`Fields` as permitted above, changing a constant between typed and
+untyped, changing a method receiver between value and pointer,
+adding a
 method in the encoding, formatting or logging families named above,
 adding a new mutable exported variable other than a sentinel error,
 changing documented semantics, accepting a documented rejection by

@@ -24,8 +24,12 @@ import "slices"
 // unexported fields are added, so construct expected Fields values
 // with field names, not positionally. A new field may be non-zero
 // for schedules that already exist, and struct evolution is
-// source-compatible only: reflect.DeepEqual, reflection, fmt output
-// and direct encoding of a Fields value are not promised.
+// source-compatible only: appending a field necessarily changes
+// the underlying type, and reflect.DeepEqual, reflection, fmt
+// output, direct encoding of a Fields value, and reliance on its
+// exact structural identity, including assignment or conversion to
+// or from an independently declared matching struct type, are not
+// promised.
 type Fields struct {
 	Seconds     []int
 	Minutes     []int
