@@ -167,26 +167,17 @@ func (s *Schedule) prevWithin(before time.Time, horizon int) time.Time {
 		if found && prevDateExhausted(time.Date(year, month, day, 0, 0, 0, 0, time.UTC), best) {
 			return best
 		}
+		step := 1
 		if monthMask&(1<<uint(month)) == 0 {
-			skip := day
-			offset -= skip
-			weekday = ((weekday-skip)%7 + 7) % 7
-			month--
-			if month < time.January {
-				month = time.December
-				year--
-			}
-			day = daysInMonth(year, int(month))
-			continue
-		}
-		if s.matchesDay(day, weekday) {
+			step = day
+		} else if s.matchesDay(day, weekday) {
 			if instant, ok := s.prevOnDay(year, month, day, before); ok && (!found || instant.After(best)) {
 				best, found = instant, true
 			}
 		}
-		offset--
-		weekday = (weekday + 6) % 7
-		day--
+		offset -= step
+		weekday = (weekday + 7 - step%7) % 7
+		day -= step
 		if day < 1 {
 			month--
 			if month < time.January {
