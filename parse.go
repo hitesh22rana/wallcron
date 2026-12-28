@@ -2,7 +2,7 @@ package wallcron
 
 import (
 	"fmt"
-	"sort"
+	"math/bits"
 	"strconv"
 	"strings"
 )
@@ -12,7 +12,7 @@ import (
 // cron parsers accept ("?", "+5", empty list items, "*-5", unbounded
 // steps) out of the stored contract.
 func parseField(field string, spec fieldSpec) (parsedField, error) {
-	seen := make(map[int]bool)
+	var mask uint64
 	star := strings.HasPrefix(field, "*")
 	for _, item := range strings.Split(field, ",") {
 		if item == "" {
@@ -68,17 +68,14 @@ func parseField(field string, spec fieldSpec) (parsedField, error) {
 			}
 		}
 		for value := low; value <= high; value += step {
-			seen[canonicalFieldValue(value, spec)] = true
+			mask |= 1 << uint(canonicalFieldValue(value, spec))
 		}
 	}
 
-	values := make([]int, 0, len(seen))
-	var mask uint64
-	for value := range seen {
-		values = append(values, value)
-		mask |= 1 << uint(value)
+	values := make([]int, 0, bits.OnesCount64(mask))
+	for remaining := mask; remaining != 0; remaining &= remaining - 1 {
+		values = append(values, bits.TrailingZeros64(remaining))
 	}
-	sort.Ints(values)
 	return parsedField{values: values, mask: mask, star: star}, nil
 }
 
