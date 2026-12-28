@@ -755,7 +755,7 @@ func TestNextAllGapHourNeverOccurs(t *testing.T) {
 	// so the ValidateAt error must name the timezone and point at the
 	// scheduled time as well as the date fields.
 	err = schedule.ValidateAt(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
-	wantMessage := "wallcron: no occurrence: cron expression \"* 2 1-7 10 */7\" has no occurrence after 2026-01-01T00:00:00Z in timezone Australia/Sydney; " +
+	wantMessage := "wallcron: no occurrence: cron expression \"* 2 1-7 10 */7\" has no occurrence within the search horizon after 2026-01-01T00:00:00Z in timezone Australia/Sydney; " +
 		"check the scheduled time as well as the day-of-month and month fields"
 	if err == nil || err.Error() != wantMessage {
 		t.Errorf("ValidateAt all-gap hour error = %v, want %q", err, wantMessage)

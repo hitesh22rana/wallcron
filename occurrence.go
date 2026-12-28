@@ -51,12 +51,12 @@ import "time"
 // matching date, each evaluation re-deriving the zone rules for a
 // far-future year.
 func (s *Schedule) Next(after time.Time) time.Time {
-	return s.nextWithin(after, nextHorizonDays)
+	return s.nextWithin(after, horizonDays)
 }
 
 // nextWithin is Next with an explicit horizon in wall-date offsets, so
 // tests can pin the inclusive endpoint without a 400-year fixture.
-func (s *Schedule) nextWithin(after time.Time, horizonDays int) time.Time {
+func (s *Schedule) nextWithin(after time.Time, horizon int) time.Time {
 	s.mustValid()
 	reference := after.In(s.location)
 	year, month, day := reference.Date()
@@ -81,7 +81,7 @@ func (s *Schedule) nextWithin(after time.Time, horizonDays int) time.Time {
 	monthMask := s.fields[monthField].mask
 	var best time.Time
 	found := false
-	for offset <= horizonDays {
+	for offset <= horizon {
 		if found && !time.Date(year, month, day, 0, 0, 0, 0, time.UTC).Add(-24*time.Hour).Before(best) {
 			// Every candidate on this and later wall dates is at
 			// or after best (see the bound above), so best is the
@@ -150,12 +150,12 @@ func (s *Schedule) nextWithin(after time.Time, horizonDays int) time.Time {
 // on a date starting (as UTC) at least two days before the best
 // candidate can follow it.
 func (s *Schedule) Prev(before time.Time) time.Time {
-	return s.prevWithin(before, nextHorizonDays)
+	return s.prevWithin(before, horizonDays)
 }
 
 // prevWithin is Prev with an explicit horizon in wall-date offsets, so
 // tests can pin the inclusive endpoint without a 400-year fixture.
-func (s *Schedule) prevWithin(before time.Time, horizonDays int) time.Time {
+func (s *Schedule) prevWithin(before time.Time, horizon int) time.Time {
 	s.mustValid()
 	reference := before.In(s.location)
 	year, month, day := reference.Date()
@@ -171,8 +171,8 @@ func (s *Schedule) prevWithin(before time.Time, horizonDays int) time.Time {
 	monthMask := s.fields[monthField].mask
 	var best time.Time
 	found := false
-	for offset >= -horizonDays {
-		if found && !time.Date(year, month, day, 0, 0, 0, 0, time.UTC).Add(48*time.Hour).After(best) {
+	for offset >= -horizon {
+		if found && prevDateExhausted(time.Date(year, month, day, 0, 0, 0, 0, time.UTC), best) {
 			return best
 		}
 		if monthMask&(1<<uint(month)) == 0 {
@@ -205,6 +205,21 @@ func (s *Schedule) prevWithin(before time.Time, horizonDays int) time.Time {
 		}
 	}
 	return best
+}
+
+// prevDateExhausted reports whether no candidate on the wall date
+// starting at dayStart (a UTC container) or any earlier date can beat
+// best. A wall time w on that date at UTC offset o is the instant
+// dayStart+w-o, with w under 24h and IANA offsets within a day of UTC,
+// so every such candidate is before dayStart+48h. The bound is the
+// one the within-a-day offset invariant proves; tighter bounds happen
+// to agree on current catalog data (the most negative offset is
+// Asia/Manila's historical -15:56, and no fold at a comparably
+// negative offset lets an earlier date beat a later one past 36h),
+// but they would rest on those accidents of the data, not the
+// invariant, so the search keeps 48h.
+func prevDateExhausted(dayStart, best time.Time) bool {
+	return !dayStart.Add(48 * time.Hour).After(best)
 }
 
 // prevOnDay returns the latest occurrence on one matching wall-clock

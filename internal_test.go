@@ -9,16 +9,16 @@ import (
 	"time"
 )
 
-// TestNextHorizonDaysIsFullGregorianCycle guards the search window
+// TestHorizonDaysIsFullGregorianCycle guards the search window
 // against deriving it from time.Time.Sub, whose time.Duration result
 // saturates at roughly 292 years: subtracting dates 400 years apart
 // yields 106751 days, not a full Gregorian cycle. Any 400 consecutive
 // years contain exactly 97 leap days, so the horizon is 146097 days
 // regardless of the reference date.
-func TestNextHorizonDaysIsFullGregorianCycle(t *testing.T) {
-	if nextHorizonDays != 146097 {
-		t.Fatalf("nextHorizonDays = %d, want 146097 (400*365+97 leap days); "+
-			"106751 would mean the horizon was derived from a saturating time.Duration", nextHorizonDays)
+func TestHorizonDaysIsFullGregorianCycle(t *testing.T) {
+	if horizonDays != 146097 {
+		t.Fatalf("horizonDays = %d, want 146097 (400*365+97 leap days); "+
+			"106751 would mean the horizon was derived from a saturating time.Duration", horizonDays)
 	}
 	for _, start := range []struct{ year, month int }{
 		{2000, 1},
@@ -36,15 +36,15 @@ func TestNextHorizonDaysIsFullGregorianCycle(t *testing.T) {
 				year++
 			}
 		}
-		if days != nextHorizonDays {
-			t.Errorf("days in 400 years from %04d-%02d = %d, want nextHorizonDays %d",
-				start.year, start.month, days, nextHorizonDays)
+		if days != horizonDays {
+			t.Errorf("days in 400 years from %04d-%02d = %d, want horizonDays %d",
+				start.year, start.month, days, horizonDays)
 		}
 	}
 }
 
 // TestNextWithinHorizonEndpointIsInclusive pins the inclusive horizon
-// bound: an occurrence exactly horizonDays after the anchor date is
+// bound: an occurrence exactly the horizon after the anchor date is
 // found, and one day less of horizon misses it. Mutating the loop bound
 // from <= to < must fail here.
 func TestNextWithinHorizonEndpointIsInclusive(t *testing.T) {
@@ -108,6 +108,55 @@ func TestPrevWithinHorizonEndpointIsInclusive(t *testing.T) {
 	}
 	if got := schedule.prevWithin(march, 58); !got.IsZero() {
 		t.Errorf("prevWithin(march, horizon 58) = %v, want zero", got)
+	}
+}
+
+// TestWithinHorizonReferenceIsLocalDate pins the horizon reference to
+// the anchor's local date, not its UTC date. The anchor is
+// 2027-01-01 00:01 in Kolkata but 2026-12-31 in UTC, so the
+// January 1 occurrence is seven wall dates before a January 8 local
+// anchor and the January 8 occurrence seven after a January 1 local
+// anchor; a UTC reference shifts both endpoints by a day.
+func TestWithinHorizonReferenceIsLocalDate(t *testing.T) {
+	prev, err := Parse("0 0 1 JAN *", "Asia/Kolkata")
+	if err != nil {
+		t.Fatalf("Parse prev: %v", err)
+	}
+	// Local 2027-01-08 00:01; January 1 is seven wall dates earlier.
+	anchor := time.Date(2027, time.January, 7, 18, 31, 0, 0, time.UTC)
+	want := time.Date(2026, time.December, 31, 18, 30, 0, 0, time.UTC)
+	if got := prev.prevWithin(anchor, 7); !got.Equal(want) {
+		t.Errorf("prevWithin(horizon 7) = %v, want endpoint %v", got, want)
+	}
+	if got := prev.prevWithin(anchor, 6); !got.IsZero() {
+		t.Errorf("prevWithin(horizon 6) = %v, want zero", got)
+	}
+	next, err := Parse("0 0 8 JAN *", "Asia/Kolkata")
+	if err != nil {
+		t.Fatalf("Parse next: %v", err)
+	}
+	// Local 2027-01-01 00:01; January 8 is seven wall dates later.
+	anchor = time.Date(2026, time.December, 31, 18, 31, 0, 0, time.UTC)
+	want = time.Date(2027, time.January, 7, 18, 30, 0, 0, time.UTC)
+	if got := next.nextWithin(anchor, 7); !got.Equal(want) {
+		t.Errorf("nextWithin(horizon 7) = %v, want endpoint %v", got, want)
+	}
+	if got := next.nextWithin(anchor, 6); !got.IsZero() {
+		t.Errorf("nextWithin(horizon 6) = %v, want zero", got)
+	}
+}
+
+// TestPrevDateExhaustedBound pins the 48h early-exit bound at its
+// exact boundary: a date whose latest possible candidate instant
+// (dayStart+48h, exclusive) is at or before best is exhausted, one
+// nanosecond later is not.
+func TestPrevDateExhaustedBound(t *testing.T) {
+	dayStart := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
+	if !prevDateExhausted(dayStart, dayStart.Add(48*time.Hour)) {
+		t.Errorf("prevDateExhausted at exactly dayStart+48h = false, want true")
+	}
+	if prevDateExhausted(dayStart, dayStart.Add(48*time.Hour-time.Nanosecond)) {
+		t.Errorf("prevDateExhausted 1ns before dayStart+48h = true, want false")
 	}
 }
 
