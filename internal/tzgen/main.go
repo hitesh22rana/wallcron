@@ -36,9 +36,10 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/hitesh22rana/wallcron/internal/reporoot"
@@ -112,11 +113,7 @@ func run(check, tablesOnly bool, args []string) error {
 		}
 	}
 
-	paths := make([]string, 0, len(outputs))
-	for path := range outputs {
-		paths = append(paths, path)
-	}
-	sort.Strings(paths)
+	paths := slices.Sorted(maps.Keys(outputs))
 	if check {
 		var stale []string
 		for _, path := range paths {
@@ -242,11 +239,7 @@ func resolve(zones []string, links map[string]string) (canonical []string, alias
 			canonicalSet[zone] = true
 		}
 	}
-	canonical = make([]string, 0, len(canonicalSet))
-	for zone := range canonicalSet {
-		canonical = append(canonical, zone)
-	}
-	sort.Strings(canonical)
+	canonical = slices.Sorted(maps.Keys(canonicalSet))
 
 	stored := func(name string) (string, error) {
 		seen := make(map[string]bool)
@@ -287,10 +280,9 @@ func resolve(zones []string, links map[string]string) (canonical []string, alias
 		aliasMap[zone] = "UTC"
 	}
 	aliases = make([][2]string, 0, len(aliasMap))
-	for alias, target := range aliasMap {
-		aliases = append(aliases, [2]string{alias, target})
+	for _, alias := range slices.Sorted(maps.Keys(aliasMap)) {
+		aliases = append(aliases, [2]string{alias, aliasMap[alias]})
 	}
-	sort.Slice(aliases, func(i, j int) bool { return aliases[i][0] < aliases[j][0] })
 
 	// Case-insensitive resolution folds names through a lowercase map,
 	// so catalog names must be unique ignoring case.
