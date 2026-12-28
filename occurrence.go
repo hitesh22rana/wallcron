@@ -62,7 +62,7 @@ func (s *Schedule) nextWithin(after time.Time, horizon int) time.Time {
 	year, month, day := reference.Date()
 	weekday := int(reference.Weekday())
 	offset := 0
-	if s.bothFolds() {
+	if firesBothFolds(s.fields) {
 		// A second-fold occurrence on the previous wall date can
 		// still lie ahead when the ambiguous interval crosses
 		// midnight; examine that date too. The offset starts at -1
@@ -215,7 +215,7 @@ func (s *Schedule) prevOnDay(year int, month time.Month, day int, before time.Ti
 		!dayStart.Add(-time.Duration(segments[0].offset)*time.Second).Before(before) {
 		return time.Time{}
 	}
-	bothFolds := s.bothFolds()
+	bothFolds := firesBothFolds(s.fields)
 	var best time.Time
 	hours := s.fields[hourField].values
 	minutes := s.fields[minuteField].values
@@ -303,7 +303,7 @@ func (s *Schedule) nextOnDay(year int, month time.Month, day int, after time.Tim
 		!dayStart.Add(24*time.Hour-time.Duration(segments[0].offset)*time.Second).After(after) {
 		return time.Time{}
 	}
-	bothFolds := s.bothFolds()
+	bothFolds := firesBothFolds(s.fields)
 	var best time.Time
 	for _, hour := range s.fields[hourField].values {
 		for _, minute := range s.fields[minuteField].values {
@@ -413,7 +413,7 @@ func (s *Schedule) Matches(instant time.Time) bool {
 		!s.matchesDay(local.Day(), int(local.Weekday())) {
 		return false
 	}
-	if s.bothFolds() {
+	if firesBothFolds(s.fields) {
 		return true
 	}
 	// Fixed fields fire only at the first instant of a repeated wall

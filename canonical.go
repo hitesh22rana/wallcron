@@ -218,16 +218,16 @@ func foldMode(fields []parsedField, timezone string) string {
 	if timezone == DefaultTimezone {
 		return "no-fold"
 	}
-	if fields[minuteField].star || fields[hourField].star {
+	if firesBothFolds(fields) {
 		return "both-folds"
 	}
 	return "first-fold"
 }
 
-// bothFolds reports whether the schedule fires at both instants of an
+// firesBothFolds reports whether the schedule fires at both instants of an
 // ambiguous wall time; see foldMode.
-func (s *Schedule) bothFolds() bool {
-	return s.fields[minuteField].star || s.fields[hourField].star
+func firesBothFolds(fields []parsedField) bool {
+	return fields[minuteField].star || fields[hourField].star
 }
 
 func starSuffix(star bool) string {
