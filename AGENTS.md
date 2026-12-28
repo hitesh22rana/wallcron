@@ -227,15 +227,18 @@ take effect when explicitly selected, keeping existing values and
 serialized names, sentinel errors for new failure modes, a grammar
 extension (expression grammar only, never serialized-strictness
 loosening) accepting a documented rejection only behind a new
-opt-in while default contexts still reject it, the serialized form
-distinguishes it and older readers reject it, and canonical identity
-distinguishes schedules using it apart from the documented
-equivalence collapses, new `wc1` parts or tokens only for schedules
-using new behaviour, opt-in behaviour with a new optional serialized
-field and matching text suffix omitted at the default, distinguished
-in canonical identity and round-tripping through serialization and
-`String`, catalog additions including add-only corrections and
-recorded omissions of un-addable new IANA names, and new
+opt-in while every context that rejects it today still rejects it,
+the serialized form distinguishes it with both a new field and the
+matching text suffix, each omitted at the default, so older
+readers reject it, canonical identity distinguishes schedules
+using it apart from the documented equivalence collapses, and it
+round-trips through both serialized forms and `String`, new `wc1`
+parts or tokens only for schedules using new behaviour, opt-in
+behaviour with a new optional serialized field and matching text
+suffix omitted at the default, distinguished in canonical identity
+and round-tripping through both serialized forms and `String`,
+catalog additions including add-only corrections and recorded
+omissions of un-addable new IANA names, and new
 `data/timezones.json` fields that consumer decoders must ignore
 when unknown. Struct evolution is source-compatible only, for keyed
 literals: `reflect.DeepEqual`, reflection, `fmt` output and direct

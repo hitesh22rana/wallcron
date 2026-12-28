@@ -85,13 +85,16 @@ every change before implementing it:
   a loosening of serialized-form strictness, that accepts a
   documented rejection, deliberate or otherwise, only behind a new
   opt-in while every context that rejects it today still rejects
-  it, the serialized form distinguishes it and older readers reject
-  it, and the canonical identity distinguishes schedules using it
-  apart from the documented equivalence collapses (the seconds
-  field is the precedent); new `wc1` parts or tokens only for
-  schedules using new opt-in behaviour, a new policy value or an
-  extended grammar, with every previously accepted schedule keeping
-  its exact string; opt-in behaviour with a new optional serialized
+  it, the serialized form distinguishes it with both a new field
+  and the matching text suffix, each omitted at the default, so
+  older readers reject it, the canonical identity distinguishes
+  schedules using it apart from the documented equivalence
+  collapses, and it round-trips through both serialized forms and
+  `String` (the seconds field is the precedent); new `wc1` parts
+  or tokens only for schedules using new opt-in behaviour, a new
+  policy value or an extended grammar, with every previously
+  accepted schedule keeping its exact string; opt-in behaviour
+  with a new optional serialized
   field and matching text suffix, omitted at the default, whose
   absence means current behaviour, distinguished in canonical
   identity as above, and round-tripping through both serialization

@@ -133,11 +133,12 @@
 // minor release may accept a documented rejection, deliberate or
 // otherwise, only behind a new opt-in while every context that
 // rejects it today still rejects it, the serialized form
-// distinguishes it with a field and text suffix omitted at the
-// default so older readers reject it, canonical identity
-// distinguishes schedules using it apart from the documented
-// equivalence collapses, and it round-trips through serialization
-// and String; the seconds field is the precedent. Accepting it by
+// distinguishes it with both a new field and the matching text
+// suffix, each omitted at the default, so older readers reject it,
+// canonical identity distinguishes schedules using it apart from
+// the documented equivalence collapses, and it round-trips through
+// both serialized forms and String; the seconds field is the
+// precedent. Accepting it by
 // default is a major version. New data/timezones.json fields may be
 // added in a minor release and consumer decoders must ignore unknown
 // fields; manifest array order and profile format are not promised

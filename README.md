@@ -571,11 +571,13 @@ makes an existing type satisfy such an interface.
   new opt-in, and only when all of the following hold: every context
   that rejects it today, including `Parse` and `ParseWithOptions`
   without the opt-in, still rejects it; the serialized form
-  distinguishes it (a new field or suffix, omitted at the default),
-  so older readers reject it loudly instead of loading it as a
-  default schedule; and the canonical identity distinguishes a
-  schedule using it from the same schedule without it, apart from
-  the documented equivalence collapses above. The seconds field is
+  distinguishes it with both a new field and the matching text
+  suffix, each omitted at the default, so older readers reject it
+  loudly instead of loading it as a default schedule; the canonical
+  identity distinguishes a schedule using it from the same schedule
+  without it, apart from the documented equivalence collapses
+  above; and it round-trips through both serialized forms and
+  `String`, so no form silently drops it. The seconds field is
   the precedent: six fields are accepted only with `Options.Seconds`
   and rejected everywhere else. Accepting such a form by default, or
   in any context that promises to reject it, is a major version, as
