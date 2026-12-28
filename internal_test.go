@@ -271,8 +271,8 @@ func TestTimezoneManifestStrictDecoding(t *testing.T) {
 		"null canonical":          mutate(`"canonical":["Africa/Abidjan","Asia/Kolkata","UTC"]`, `"canonical":null`),
 		"empty canonical":         mutate(`"canonical":["Africa/Abidjan","Asia/Kolkata","UTC"]`, `"canonical":[]`),
 		"missing canonical":       mutate(`"canonical":["Africa/Abidjan","Asia/Kolkata","UTC"],`, ``),
-		"null canonical element":  mutate(`"UTC"]`, `null,"UTC"]`),
-		"empty canonical element": mutate(`"UTC"]`, `"","UTC"]`),
+		"null canonical element":  mutate(`"canonical":["Africa/Abidjan"`, `"canonical":[null,"Africa/Abidjan"`),
+		"empty canonical element": mutate(`"canonical":["Africa/Abidjan"`, `"canonical":["","Africa/Abidjan"`),
 		"null alias name":         mutate(`["Africa/Accra","Africa/Abidjan"]`, `[null,"Africa/Abidjan"]`),
 		"null alias target":       mutate(`["Africa/Accra","Africa/Abidjan"]`, `["Africa/Accra",null]`),
 		"null alias elements":     mutate(`["Africa/Accra","Africa/Abidjan"]`, `[null,null]`),
@@ -289,7 +289,7 @@ func TestTimezoneManifestStrictDecoding(t *testing.T) {
 		"empty profile file":      mutate(`"files":["africa"]`, `"files":[""]`),
 		"null excluded file":      mutate(`"excludedFiles":["backzone"]`, `"excludedFiles":[null]`),
 		"empty excluded file":     mutate(`"excludedFiles":["backzone"]`, `"excludedFiles":[""]`),
-		"duplicate canonical":     mutate(`"UTC"]`, `"Africa/Abidjan","UTC"]`),
+		"duplicate canonical":     mutate(`"Africa/Abidjan","Asia/Kolkata"`, `"Africa/Abidjan","Africa/Abidjan","Asia/Kolkata"`),
 		"unknown alias target":    mutate(`["Africa/Accra","Africa/Abidjan"]`, `["Africa/Accra","Africa/Missing"]`),
 		"alias to alias target":   mutate(`["Africa/Accra","Africa/Abidjan"]`, `["Africa/Accra","Asia/Calcutta"]`),
 		"whitespace alias target": mutate(`["Africa/Accra","Africa/Abidjan"]`, `["Africa/Accra","   "]`),
@@ -422,6 +422,11 @@ func TestTimezoneUnavailableSentinel(t *testing.T) {
 
 	if got, err := CanonicalTimezone("america/new_york"); err != nil || got != "America/New_York" {
 		t.Errorf("CanonicalTimezone with unavailable runtime data = (%q, %v), want (America/New_York, nil)", got, err)
+	}
+	// Timezones is catalog only too: the full canonical listing is
+	// returned even though no listed name could be loaded right now.
+	if zones := Timezones(); len(zones) != 343 || zones[0] != "Africa/Abidjan" || zones[len(zones)-1] != "UTC" {
+		t.Errorf("Timezones with unavailable runtime data = %d names, want the 343-name catalog", len(zones))
 	}
 	wantCanonical := "wc1:0 9 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31:star " +
 		"1,2,3,4,5,6,7,8,9,10,11,12 0,1,2,3,4,5,6:star first-fold @ America/New_York"

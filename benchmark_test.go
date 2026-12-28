@@ -193,3 +193,14 @@ func BenchmarkIterationDense(b *testing.B) {
 		}
 	})
 }
+
+// BenchmarkTimezones measures the defensive copy: one allocation of
+// the canonical name slice per call, so callers that list timezones
+// often should keep the result. Report allocations with -benchmem.
+func BenchmarkTimezones(b *testing.B) {
+	for i := 0; i < b.N; i++ {
+		if zones := wallcron.Timezones(); len(zones) != 343 {
+			b.Fatalf("Timezones() = %d names, want 343", len(zones))
+		}
+	}
+}

@@ -60,6 +60,14 @@ func ExampleCanonicalTimezone() {
 	// Output: America/New_York <nil> 2026f
 }
 
+func ExampleTimezones() {
+	zones := wallcron.Timezones()
+	// Canonical names only, sorted; aliases such as US/Eastern are
+	// accepted by Parse but resolve to a listed name.
+	fmt.Println(len(zones), zones[0], zones[len(zones)-1])
+	// Output: 343 Africa/Abidjan UTC
+}
+
 func ExampleSchedule_Matches() {
 	schedule, err := wallcron.Parse("30 1 * * *", "America/New_York")
 	if err != nil {

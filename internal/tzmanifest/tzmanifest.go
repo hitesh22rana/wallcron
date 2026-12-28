@@ -33,8 +33,10 @@ type Profile struct {
 // Parse decodes a manifest strictly and validates the catalog
 // invariants: unknown, duplicate and case-variant fields and trailing
 // data are errors, required values are present and meaningful,
-// canonical names are distinct, alias names do not collide with any
-// other catalog name, and every alias target is a canonical name.
+// canonical names are distinct and sorted lexicographically (the
+// order Timezones promises), alias names are sorted and do not
+// collide with any other catalog name, and every alias target is a
+// canonical name.
 // Without the membership and distinctness checks, a malformed
 // manifest could lose a supported timezone or make canonicalization
 // non-idempotent while every count pin still passed.
@@ -69,6 +71,9 @@ func Validate(manifest *Manifest) error {
 		if canonical[name] {
 			return fmt.Errorf("manifest duplicate canonical timezone %q", name)
 		}
+		if i > 0 && name < manifest.Canonical[i-1] {
+			return fmt.Errorf("manifest canonical timezones are not sorted: %q after %q", name, manifest.Canonical[i-1])
+		}
 		canonical[name] = true
 		lower := strings.ToLower(name)
 		if previous, ok := byLower[lower]; ok {
@@ -89,6 +94,9 @@ func Validate(manifest *Manifest) error {
 		}
 		if !canonical[target] {
 			return fmt.Errorf("manifest alias %q has noncanonical target %q", name, target)
+		}
+		if i > 0 && name < manifest.Aliases[i-1][0] {
+			return fmt.Errorf("manifest aliases are not sorted: %q after %q", name, manifest.Aliases[i-1][0])
 		}
 		lower := strings.ToLower(name)
 		if previous, ok := byLower[lower]; ok {
