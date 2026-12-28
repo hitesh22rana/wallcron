@@ -1,7 +1,7 @@
 package wallcron
 
 import (
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -165,47 +165,34 @@ var (
 	fullDayOfWeek = []int{0, 1, 2, 3, 4, 5, 6}
 )
 
-// existingDayOfMonth drops day-of-month values that exist in none of the
-// selected months.
-func existingDayOfMonth(days, months []int) []int {
-	existing := make([]int, 0, len(days))
-	for _, day := range days {
-		for _, month := range months {
-			if day <= maxDayOfMonth[month-1] {
-				existing = append(existing, day)
-				break
-			}
-		}
+// The longest selected month contains every day that exists in any of them.
+func lastSelectedDay(months []int) int {
+	last := 0
+	for _, month := range months {
+		last = max(last, maxDayOfMonth[month-1])
 	}
-	return existing
+	return last
 }
 
-// monthsWithExistingDay keeps the months in which at least one of the
-// day-of-month values exists.
+func existingDayOfMonth(days, months []int) []int {
+	end, _ := slices.BinarySearch(days, lastSelectedDay(months)+1)
+	return days[:end]
+}
+
+// A month matches at least one selected day if it contains the earliest one.
 func monthsWithExistingDay(days, months []int) []int {
 	kept := make([]int, 0, len(months))
 	for _, month := range months {
-		for _, day := range days {
-			if day <= maxDayOfMonth[month-1] {
-				kept = append(kept, month)
-				break
-			}
+		if days[0] <= maxDayOfMonth[month-1] {
+			kept = append(kept, month)
 		}
 	}
 	return kept
 }
 
-// coversMonths reports whether the day-of-month set contains every date
-// that exists in the given months.
 func coversMonths(days, months []int) bool {
-	for _, month := range months {
-		for day := 1; day <= maxDayOfMonth[month-1]; day++ {
-			if !containsValue(days, day) {
-				return false
-			}
-		}
-	}
-	return true
+	last := lastSelectedDay(months)
+	return len(days) >= last && slices.Equal(days[:last], fullDayOfMonth[:last])
 }
 
 // renderCanonical renders the minute/hour value sets, the normalized
@@ -257,10 +244,4 @@ func joinValues(values []int) string {
 		parts[i] = strconv.Itoa(value)
 	}
 	return strings.Join(parts, ",")
-}
-
-// containsValue reports whether value is in the sorted values.
-func containsValue(values []int, value int) bool {
-	index := sort.SearchInts(values, value)
-	return index < len(values) && values[index] == value
 }
