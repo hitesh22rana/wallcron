@@ -241,34 +241,9 @@ func resolve(zones []string, links map[string]string) (canonical []string, alias
 	}
 	canonical = slices.Sorted(maps.Keys(canonicalSet))
 
-	stored := func(name string) (string, error) {
-		seen := make(map[string]bool)
-		for {
-			target, isLink := links[name]
-			if !isLink {
-				break
-			}
-			if seen[name] {
-				return "", fmt.Errorf("alias cycle through %s", name)
-			}
-			seen[name] = true
-			name = target
-		}
-		if !zoneSet[name] {
-			return "", fmt.Errorf("alias resolves to unknown zone %s", name)
-		}
-		if hostZones[name] {
-			return "", fmt.Errorf("alias resolves to host-dependent zone %s", name)
-		}
-		if utcZones[name] {
-			return "UTC", nil
-		}
-		return name, nil
-	}
-
 	aliasMap := make(map[string]string, len(links)+len(utcZones))
 	for alias := range links {
-		target, err := stored(alias)
+		target, err := resolveAlias(alias, links, zoneSet)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -312,6 +287,31 @@ func resolve(zones []string, links map[string]string) (canonical []string, alias
 		}
 	}
 	return canonical, aliases, nil
+}
+
+func resolveAlias(name string, links map[string]string, zoneSet map[string]bool) (string, error) {
+	seen := make(map[string]bool)
+	for {
+		target, isLink := links[name]
+		if !isLink {
+			break
+		}
+		if seen[name] {
+			return "", fmt.Errorf("alias cycle through %s", name)
+		}
+		seen[name] = true
+		name = target
+	}
+	if !zoneSet[name] {
+		return "", fmt.Errorf("alias resolves to unknown zone %s", name)
+	}
+	if hostZones[name] {
+		return "", fmt.Errorf("alias resolves to host-dependent zone %s", name)
+	}
+	if utcZones[name] {
+		return "UTC", nil
+	}
+	return name, nil
 }
 
 func renderManifest(m *manifest) ([]byte, error) {
