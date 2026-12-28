@@ -1,3 +1,5 @@
+![wallcron: five-field cron for Go](.github/assets/wallcron-banner.webp)
+
 # wallcron
 
 A five-field cron parser and occurrence engine for Go, evaluated against
