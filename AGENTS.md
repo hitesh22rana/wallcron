@@ -93,10 +93,19 @@ with code, fixtures and corpus:
   receiver at call time, even for arguments that would be empty.
 - `Parse` never reads the clock and never checks occurrence.
   Validation is explicit and anchored (`ValidateAt`, `NextAfter`).
-- Every method panics on a nil or zero `Schedule` receiver, except
-  `UnmarshalJSON` and `UnmarshalText`, which populate a zero
-  receiver (a nil receiver is `ErrInvalidSchedule`). On a valid
-  receiver, `Equal(nil)` returns false. Storage is expression plus
+- A nil or zero `Schedule` is invalid and `IsZero` reports it.
+  `ValidateAt` returns `ErrInvalidSchedule` for a nil or zero
+  receiver and the marshal methods for a zero `Schedule` (direct
+  marshal calls on a nil `*Schedule` panic on the value-receiver
+  dereference; through `encoding/json` a nil pointer is `null`),
+  instead of panicking, and `String` (`wallcron: invalid schedule`,
+  not parseable) and `Equal` (invalid equals invalid, never valid)
+  are total. The remaining methods panic on it: they have no error
+  channel and a lying zero return would silently disable a job. Do
+  not soften those to zero returns, and do not add panics to the
+  error-returning or total methods. `UnmarshalJSON` and
+  `UnmarshalText` populate a zero receiver (a nil receiver is
+  `ErrInvalidSchedule`). Storage is expression plus
   timezone plus non-default policies: JSON
   `{"expression":...,"timezone":...}` with optional fold/gap fields, or
   text `<expression> @ <timezone>` with optional policy suffixes,

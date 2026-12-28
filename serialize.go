@@ -60,11 +60,15 @@ type scheduleJSON struct {
 // the preserved expression spelling and the canonical timezone name. The
 // value receiver means a Schedule stored by value in a struct or map
 // marshals the same as a *Schedule; a nil *Schedule marshals as JSON
-// null through encoding/json, and a zero Schedule panics, like every
-// other use of the zero value. Calling MarshalJSON directly on a nil
-// *Schedule panics on the value-receiver dereference.
+// null through encoding/json, and a zero Schedule returns
+// ErrInvalidSchedule, so persisting a struct with a missing schedule
+// is an error, not a crash. Calling MarshalJSON directly on a nil
+// *Schedule panics on the value-receiver dereference, as any method
+// call through a nil pointer to a value receiver does.
 func (s Schedule) MarshalJSON() ([]byte, error) { //nolint:gocritic // value receiver so by-value storage marshals too
-	s.mustValid()
+	if s.IsZero() {
+		return nil, invalidScheduleError()
+	}
 	wire := scheduleJSON{Expression: s.expression, Timezone: s.timezone}
 	if s.options.Fold != FoldDefault {
 		wire.Fold = s.options.Fold.String()
@@ -86,9 +90,9 @@ func (s Schedule) MarshalJSON() ([]byte, error) { //nolint:gocritic // value rec
 // after the object. Structural problems
 // wrap ErrInvalidSchedule; a malformed expression, unknown timezone
 // or unavailable runtime timezone data wraps the same sentinel Parse
-// returns. A failed load leaves the receiver unchanged. Unlike every
-// other method, UnmarshalJSON accepts a zero receiver, since loading
-// is how a zero Schedule becomes valid; a nil receiver is an error.
+// returns. A failed load leaves the receiver unchanged.
+// UnmarshalJSON accepts a zero receiver, since loading is how a zero
+// Schedule becomes valid; a nil receiver is an error.
 func (s *Schedule) UnmarshalJSON(data []byte) error {
 	if s == nil {
 		return fmt.Errorf("%w: cannot unmarshal into a nil Schedule", ErrInvalidSchedule)
@@ -106,11 +110,15 @@ func (s *Schedule) UnmarshalJSON(data []byte) error {
 // preserved expression spelling and the canonical timezone name, for
 // config values, flags and other text
 // storage. The value receiver means a Schedule marshals the same
-// stored by value or by pointer; a zero Schedule panics, like every
-// other use of the zero value. Calling MarshalText directly on a nil
-// *Schedule panics on the value-receiver dereference.
+// stored by value or by pointer; a zero Schedule returns
+// ErrInvalidSchedule, unlike String, which renders it for
+// diagnostics. Calling MarshalText directly on a nil *Schedule
+// panics on the value-receiver dereference, as any method call
+// through a nil pointer to a value receiver does.
 func (s Schedule) MarshalText() ([]byte, error) { //nolint:gocritic // value receiver so by-value storage marshals too
-	s.mustValid()
+	if s.IsZero() {
+		return nil, invalidScheduleError()
+	}
 	return []byte(s.String()), nil
 }
 
@@ -121,9 +129,8 @@ func (s Schedule) MarshalText() ([]byte, error) { //nolint:gocritic // value rec
 // problems wrap ErrInvalidSchedule; a malformed expression, unknown
 // timezone or unavailable runtime timezone data wraps the same
 // sentinel Parse returns. A failed load leaves the receiver
-// unchanged. Unlike every other method, UnmarshalText accepts a
-// zero receiver, since loading is how a zero Schedule becomes valid;
-// a nil receiver is an error.
+// unchanged. UnmarshalText accepts a zero receiver, since loading is
+// how a zero Schedule becomes valid; a nil receiver is an error.
 func (s *Schedule) UnmarshalText(text []byte) error {
 	if s == nil {
 		return fmt.Errorf("%w: cannot unmarshal into a nil Schedule", ErrInvalidSchedule)

@@ -228,8 +228,8 @@ func TestScheduleUnmarshalRejects(t *testing.T) {
 
 // TestScheduleUnmarshalNilAndZero pins the receiver rules: loading
 // into a zero Schedule is how it becomes valid, a nil receiver is an
-// ErrInvalidSchedule error, marshaling a zero Schedule panics, and a
-// nil *Schedule marshals as JSON null.
+// ErrInvalidSchedule error, marshaling a zero Schedule returns
+// ErrInvalidSchedule, and a nil *Schedule marshals as JSON null.
 func TestScheduleUnmarshalNilAndZero(t *testing.T) {
 	var zero wallcron.Schedule
 	if err := zero.UnmarshalJSON([]byte(`{"expression":"@daily","timezone":"UTC"}`)); err != nil {
@@ -257,23 +257,59 @@ func TestScheduleUnmarshalNilAndZero(t *testing.T) {
 		t.Errorf("Marshal nil = %s, want null", data)
 	}
 
-	for name, marshal := range map[string]func() error{
-		"MarshalJSON": func() error { _, err := wallcron.Schedule{}.MarshalJSON(); return err },
-		"MarshalText": func() error { _, err := wallcron.Schedule{}.MarshalText(); return err },
+	for name, marshal := range map[string]func() ([]byte, error){
+		"MarshalJSON": func() ([]byte, error) { return wallcron.Schedule{}.MarshalJSON() },
+		"MarshalText": func() ([]byte, error) { return wallcron.Schedule{}.MarshalText() },
+	} {
+		got, marshalErr := marshal()
+		if got != nil {
+			t.Errorf("%s on zero Schedule = %q, want nil", name, got)
+		}
+		assertExactlyOneSentinel(t, marshalErr, wallcron.ErrInvalidSchedule)
+	}
+	// A struct carrying a missing schedule fails to marshal with the
+	// same sentinel, through encoding/json, instead of crashing.
+	type job struct {
+		Schedule wallcron.Schedule `json:"schedule"`
+	}
+	if _, marshalErr := json.Marshal(job{}); !errors.Is(marshalErr, wallcron.ErrInvalidSchedule) {
+		t.Errorf("Marshal struct with zero Schedule error = %v, want ErrInvalidSchedule", marshalErr)
+	}
+	// Direct marshal calls on a nil *Schedule panic on the
+	// value-receiver dereference; through encoding/json a nil pointer
+	// is null and never calls them (pinned above).
+	for name, marshal := range map[string]func(){
+		"MarshalJSON": func() { _, _ = nilSchedule.MarshalJSON() }, //nolint:errcheck // panic expected
+		"MarshalText": func() { _, _ = nilSchedule.MarshalText() }, //nolint:errcheck // panic expected
 	} {
 		func() {
 			defer func() {
 				if recover() == nil {
-					t.Errorf("%s on zero Schedule did not panic", name)
+					t.Errorf("%s on nil *Schedule did not panic", name)
 				}
 			}()
-			_ = marshal() //nolint:errcheck // panic expected before any error return
+			marshal()
 		}()
+	}
+	// A nil *Schedule JSON map key marshals as an empty-string key
+	// through encoding/json and does not load back; a zero pointer key
+	// fails to marshal. The map-key error wrapping is encoding/json's
+	// and varies by Go version, so only failure is pinned here.
+	data, err = json.Marshal(map[*wallcron.Schedule]string{nil: "x"})
+	if err != nil || string(data) != `{"":"x"}` {
+		t.Errorf("Marshal nil map key = %s, %v, want {\"\":\"x\"}", data, err)
+	}
+	var roundTrip map[*wallcron.Schedule]string
+	if err := json.Unmarshal(data, &roundTrip); err == nil {
+		t.Errorf("Unmarshal nil map key form succeeded, want error")
+	}
+	if _, marshalErr := json.Marshal(map[*wallcron.Schedule]string{{}: "x"}); marshalErr == nil {
+		t.Errorf("Marshal zero map key succeeded, want error")
 	}
 }
 
-// assertExactlyOneSentinel pins the exactly-one-sentinel contract for
-// a load error: it wraps want and no other sentinel.
+// assertExactlyOneSentinel pins the exactly-one-sentinel contract:
+// the error wraps want and no other sentinel.
 func assertExactlyOneSentinel(t *testing.T, err, want error) {
 	t.Helper()
 	if err == nil {
@@ -286,6 +322,7 @@ func assertExactlyOneSentinel(t *testing.T, err, want error) {
 		wallcron.ErrTimezoneUnavailable,
 		wallcron.ErrNoOccurrence,
 		wallcron.ErrInvalidSchedule,
+		wallcron.ErrInvalidOptions,
 	} {
 		if errors.Is(err, sentinel) != errors.Is(sentinel, want) {
 			t.Errorf("error %v: errors.Is(%v) = %v, want only %v", err, sentinel, errors.Is(err, sentinel), want)

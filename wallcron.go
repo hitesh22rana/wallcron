@@ -57,10 +57,22 @@
 // UnmarshalJSON or
 // UnmarshalText, or ParseWithOptions for explicit fold and gap
 // policies or a seconds field. Fields exposes the parsed field value
-// sets and the star bits that carry semantics. The zero value and a nil *Schedule are invalid:
-// every method panics on a nil or zero receiver, except the
-// unmarshal methods, which populate a zero receiver. On a valid
-// receiver, Equal(nil) returns false. Do not unmarshal into a
+// sets and the star bits that carry semantics. The zero value and a
+// nil *Schedule are invalid: IsZero reports them, so an optional or
+// possibly-missing schedule can be checked at a data boundary.
+// ValidateAt reports a nil or zero receiver as ErrInvalidSchedule
+// instead of panicking, and MarshalJSON and MarshalText report a
+// zero Schedule the same way (a nil *Schedule marshals as JSON null
+// through encoding/json; calling the marshal methods directly on a
+// nil *Schedule panics on the value-receiver dereference). String and
+// Equal are total: String renders an invalid schedule as "wallcron:
+// invalid schedule", and two invalid schedules are Equal while an
+// invalid and a valid one are not. The
+// remaining methods (Next, Prev, NextN, Between, Matches, Expression,
+// Timezone, Location, Canonical, Options, Fields) panic on a nil or
+// zero receiver, because they have no error channel and a lying zero
+// return would silently disable a job; the unmarshal methods
+// populate a zero receiver. Do not unmarshal into a
 // Schedule concurrently with using it. A Schedule marshals as its
 // expression and timezone (JSON object or "<expression> @
 // <timezone>" text, with fold and gap policy fields or suffixes when
@@ -185,10 +197,14 @@ type parsedField struct {
 
 // Schedule is a parsed cron schedule. It is opaque and immutable
 // after construction (do not unmarshal into it concurrently with
-// use); the zero value is invalid and every method panics on a nil or zero
-// receiver, except UnmarshalJSON and UnmarshalText, which populate a
-// zero receiver; on a valid receiver, Equal(nil) returns false.
-// Construct schedules with Parse, ParseWithOptions or by unmarshaling.
+// use). The zero value and a nil *Schedule are invalid: IsZero
+// reports them, ValidateAt returns ErrInvalidSchedule for a nil or
+// zero receiver and the marshal methods for a zero Schedule, String and
+// Equal handle them without panicking, and the remaining methods panic
+// on them (see the package documentation). UnmarshalJSON and
+// UnmarshalText populate a
+// zero receiver. Construct schedules with Parse, ParseWithOptions or
+// by unmarshaling.
 type Schedule struct {
 	expression string
 	canonical  string
@@ -199,13 +215,36 @@ type Schedule struct {
 	selection  foldSelection
 }
 
-// mustValid panics on a nil or zero Schedule. A silently empty schedule
-// disabling a production job is the worse failure; construction is
-// always through Parse, ParseWithOptions or unmarshaling.
+// IsZero reports whether s is nil or the zero Schedule: a schedule
+// that was never constructed, for example a missing JSON field, a
+// failed pointer load, an optional config value or a pointer map
+// lookup that found nothing. It is the boundary check for such
+// schedules: check IsZero before use, or let ValidateAt report
+// ErrInvalidSchedule for a nil or zero receiver and the marshal
+// methods for a zero Schedule. A schedule built by Parse,
+// ParseWithOptions or a successful unmarshal is never zero, even when
+// it can never occur.
+func (s *Schedule) IsZero() bool {
+	return s == nil || s.location == nil || len(s.fields) != len(fieldSpecs) ||
+		s.expression == "" || s.timezone == "" || s.canonical == ""
+}
+
+// mustValid panics on a nil or zero Schedule. It guards the methods
+// with no error channel, where a silently empty schedule disabling a
+// production job is the worse failure; construction is always
+// through Parse, ParseWithOptions or unmarshaling, and IsZero is the
+// check for a schedule that may legitimately be missing.
 func (s *Schedule) mustValid() {
-	if s == nil || s.location == nil || len(s.fields) != len(fieldSpecs) {
+	if s.IsZero() {
 		panic("wallcron: use of nil or zero Schedule; construct schedules with Parse or ParseWithOptions, or unmarshal into a zero Schedule")
 	}
+}
+
+// invalidScheduleError is the ErrInvalidSchedule failure ValidateAt
+// returns for a nil or zero receiver and the marshal methods return
+// for a zero Schedule.
+func invalidScheduleError() error {
+	return fmt.Errorf("%w: nil or zero Schedule; construct schedules with Parse or ParseWithOptions, or unmarshal into a zero Schedule", ErrInvalidSchedule)
 }
 
 // Parse validates a cron expression and timezone and returns the
@@ -300,9 +339,13 @@ func fieldCountError(count int, seconds bool) error {
 // reserved as the absence sentinel and is not a supported occurrence.
 // It is the explicit input-validation boundary: Parse accepts impossible schedules, so a
 // caller accepting new schedules validates them anchored at its own
-// reference time.
+// reference time. A nil or zero receiver reports ErrInvalidSchedule
+// instead of panicking, so validation also catches a missing
+// schedule.
 func (s *Schedule) ValidateAt(after time.Time) error {
-	s.mustValid()
+	if s.IsZero() {
+		return invalidScheduleError()
+	}
 	if s.Next(after).IsZero() {
 		return s.noOccurrenceError(after)
 	}
@@ -378,22 +421,31 @@ func (s *Schedule) Location() *time.Location {
 // with non-default fold or gap policies or a seconds field appends
 // them, for example
 // "30 2 * * * @ America/New_York fold=second gap=shift-forward" or
-// "15 30 2 * * * @ America/New_York seconds=true".
+// "15 30 2 * * * @ America/New_York seconds=true". String is total
+// on a *Schedule: a nil or zero receiver returns
+// "wallcron: invalid schedule", which does not parse back, so
+// logging a missing schedule pointer never panics and never looks
+// like a real one. A Schedule value does not implement fmt.Stringer
+// (the receiver is a pointer, so nil stays total), so fmt on a bare
+// value prints struct internals; log the pointer or the String
+// result.
 func (s *Schedule) String() string {
-	s.mustValid()
+	if s.IsZero() {
+		return "wallcron: invalid schedule"
+	}
 	return s.expression + " @ " + s.timezone + s.options.textSuffix()
 }
 
 // Equal reports whether two schedules have the same canonical form:
 // the same reduced calendar predicate, seconds value set, canonical
 // timezone name, fold mode and gap policy. Equal schedules occur identically under the same runtime
-// timezone rules; the converse is false (see Canonical). Equal(nil)
-// returns false; a zero other panics, as does a nil or zero receiver.
+// timezone rules; the converse is false (see Canonical). Equal is
+// total and an equivalence over invalid schedules too: two nil or
+// zero schedules are Equal, and an invalid schedule is never Equal to
+// a valid one, so a valid receiver's Equal(nil) returns false.
 func (s *Schedule) Equal(other *Schedule) bool {
-	s.mustValid()
-	if other == nil {
-		return false
+	if s.IsZero() || other.IsZero() {
+		return s.IsZero() && other.IsZero()
 	}
-	other.mustValid()
 	return s.canonical == other.canonical
 }
