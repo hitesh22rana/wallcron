@@ -11,9 +11,10 @@ import (
 type FoldPolicy int
 
 const (
-	// FoldDefault is the star-bit rule: both instants when the minute
-	// or hour field carries the star bit, the first instant only when
-	// both fields are fixed. It is the zero value and the behavior
+	// FoldDefault is the star-bit rule: both instants when the second,
+	// minute or hour field carries the star bit, the first instant
+	// only when all three are fixed (a five-field schedule's second
+	// is fixed at zero). It is the zero value and the behavior
 	// of Parse.
 	FoldDefault FoldPolicy = iota
 	// FoldFirst makes only the first (earliest) instant of an
@@ -83,11 +84,24 @@ func (p GapPolicy) String() string {
 	}
 }
 
-// Options carries the fold and gap policies of a schedule. The zero
-// Options is exactly the behavior of Parse: FoldDefault and GapSkip.
+// Options carries the fold and gap policies of a schedule and the
+// seconds-field opt-in. The zero Options is exactly the behavior of
+// Parse: FoldDefault, GapSkip and the five-field grammar.
 type Options struct {
 	Fold FoldPolicy
 	Gap  GapPolicy
+	// Seconds opts into the six-field grammar with a leading seconds
+	// field (second minute hour day-of-month month day-of-week)
+	// through ParseWithOptions. Parse never accepts six fields, and
+	// ParseWithOptions without Seconds does not either, so a
+	// six-field expression is only ever accepted where the caller
+	// asked for it. A descriptor with Seconds fires at second zero.
+	// The seconds value set joins the canonical identity (a second
+	// set of exactly {0} shares the five-field identity, since the
+	// occurrences agree) and Seconds round-trips through
+	// serialization, so a seconds schedule never silently loads as a
+	// five-field one.
+	Seconds bool
 }
 
 // validate reports ErrInvalidOptions for an out-of-range policy value.
@@ -101,17 +115,19 @@ func (o Options) validate() error {
 	return nil
 }
 
-// ParseWithOptions is Parse with explicit fold and gap policies. The
-// policies are part of the schedule: they decide Next, Prev, NextN,
-// Between and Matches, they join the canonical identity (see
-// CanonicalWithOptions), and they round-trip through MarshalJSON and
-// MarshalText. An out-of-range policy value fails with
-// ErrInvalidOptions, checked before the expression and timezone.
+// ParseWithOptions is Parse with explicit fold and gap policies and
+// the optional seconds field (Options.Seconds). The policies and the
+// seconds opt-in are part of the schedule: they decide Next, Prev,
+// NextN, Between and Matches, the effective policies and the seconds
+// value set join the canonical identity (see CanonicalWithOptions),
+// and they round-trip through MarshalJSON and MarshalText. An
+// out-of-range policy value fails with ErrInvalidOptions, checked
+// before the expression and timezone.
 func ParseWithOptions(expression, timezone string, options Options) (*Schedule, error) {
 	if err := options.validate(); err != nil {
 		return nil, err
 	}
-	normalized, parsed, err := parseExpression(expression)
+	normalized, parsed, err := parseExpression(expression, options.Seconds)
 	if err != nil {
 		return nil, err
 	}
@@ -130,9 +146,10 @@ func ParseWithOptions(expression, timezone string, options Options) (*Schedule, 
 	}, nil
 }
 
-// Options returns the fold and gap policies the schedule was parsed
-// with, as supplied: an explicit FoldFirst on a fixed-field schedule
-// reports FoldFirst even though it fires like FoldDefault there.
+// Options returns the fold and gap policies and the seconds opt-in
+// the schedule was parsed with, as supplied: an explicit FoldFirst
+// on a fixed-field schedule reports FoldFirst even though it fires
+// like FoldDefault there.
 // Storing Expression, Timezone and Options and re-parsing with
 // ParseWithOptions reproduces the schedule exactly.
 func (s *Schedule) Options() Options {
@@ -171,7 +188,7 @@ func PrevBeforeWithOptions(expression, timezone string, options Options, before 
 }
 
 // foldSelection is the effective fold behavior of a schedule after
-// resolving FoldDefault against the minute and hour star bits.
+// resolving FoldDefault against the second, minute and hour star bits.
 type foldSelection int
 
 const (
@@ -204,10 +221,10 @@ func (o Options) selection(fields []parsedField) foldSelection {
 	return foldFirstOnly
 }
 
-// textSuffix renders the non-default policies for the text form, in
-// fold then gap order, each preceded by a space. Default policies
-// render nothing, so a default schedule keeps the plain
-// "<expression> @ <timezone>" form.
+// textSuffix renders the non-default policies and the seconds opt-in
+// for the text form, in fold, gap, seconds order, each preceded by a
+// space. Default options render nothing, so a default schedule keeps
+// the plain "<expression> @ <timezone>" form.
 func (o Options) textSuffix() string {
 	suffix := ""
 	if o.Fold != FoldDefault {
@@ -215,6 +232,9 @@ func (o Options) textSuffix() string {
 	}
 	if o.Gap != GapSkip {
 		suffix += " gap=" + o.Gap.String()
+	}
+	if o.Seconds {
+		suffix += " seconds=true"
 	}
 	return suffix
 }

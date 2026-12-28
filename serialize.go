@@ -10,14 +10,20 @@ import (
 	"strings"
 )
 
-// Schedule serializes as its expression, timezone and any non-default
-// fold or gap policies, the storage form ParseWithOptions accepts,
+// Schedule serializes as its expression, timezone, any non-default
+// fold or gap policies and the seconds opt-in, the storage form
+// ParseWithOptions accepts,
 // never as the canonical identity form: MarshalJSON produces
-// {"expression":"...","timezone":"..."} plus "fold" and "gap" fields
-// when the policies are not the defaults, and MarshalText produces
-// "<expression> @ <timezone>" plus " fold=..." and " gap=..." suffixes
+// {"expression":"...","timezone":"..."} plus "fold", "gap" and
+// "seconds" fields when they are not the defaults, and MarshalText
+// produces
+// "<expression> @ <timezone>" plus " fold=...", " gap=..." and
+// " seconds=true" suffixes
 // likewise. A default schedule keeps the plain expression-plus-
-// timezone form exactly. Loading goes through ParseWithOptions, so
+// timezone form exactly, and a seconds schedule always carries its
+// marker, so it never loads as a five-field schedule (an older reader
+// rejects the unknown field or suffix, and the six-field expression
+// besides). Loading goes through ParseWithOptions, so
 // expression spelling and descriptors are preserved, timezone aliases
 // and letter case canonicalize, and impossible schedules round-trip
 // because Parse never checks occurrence. A listed timezone the
@@ -33,22 +39,24 @@ var (
 
 // Serialized policy field and suffix names.
 const (
-	foldField = "fold"
-	gapField  = "gap"
+	foldField    = "fold"
+	gapField     = "gap"
+	secondsField = "seconds"
 )
 
 // scheduleJSON is the MarshalJSON wire form. Field order is the
-// marshaled order: expression, timezone, then fold and gap when the
-// policies are not the defaults.
+// marshaled order: expression, timezone, then fold, gap and seconds
+// when they are not the defaults.
 type scheduleJSON struct {
 	Expression string `json:"expression"`
 	Timezone   string `json:"timezone"`
 	Fold       string `json:"fold,omitempty"`
 	Gap        string `json:"gap,omitempty"`
+	Seconds    bool   `json:"seconds,omitempty"`
 }
 
 // MarshalJSON returns {"expression":"...","timezone":"..."} plus
-// "fold" and "gap" fields when the policies are not the defaults, with
+// "fold", "gap" and "seconds" fields when they are not the defaults, with
 // the preserved expression spelling and the canonical timezone name. The
 // value receiver means a Schedule stored by value in a struct or map
 // marshals the same as a *Schedule; a nil *Schedule marshals as JSON
@@ -64,14 +72,17 @@ func (s Schedule) MarshalJSON() ([]byte, error) { //nolint:gocritic // value rec
 	if s.options.Gap != GapSkip {
 		wire.Gap = s.options.Gap.String()
 	}
+	wire.Seconds = s.options.Seconds
 	return json.Marshal(wire)
 }
 
 // UnmarshalJSON loads the MarshalJSON form through ParseWithOptions.
 // Decoding is strict: the input must be one JSON object with the
-// expression and timezone fields and optionally fold and gap fields,
+// expression and timezone fields and optionally fold, gap and
+// seconds fields,
 // each once, spelled exactly, with string values (policy names as
-// FoldPolicy.String and GapPolicy.String render them) and nothing
+// FoldPolicy.String and GapPolicy.String render them) and a boolean
+// seconds value, and nothing
 // after the object. Structural problems
 // wrap ErrInvalidSchedule; a malformed expression, unknown timezone
 // or unavailable runtime timezone data wraps the same sentinel Parse
@@ -90,7 +101,8 @@ func (s *Schedule) UnmarshalJSON(data []byte) error {
 }
 
 // MarshalText returns "<expression> @ <timezone>" plus any
-// non-default policy suffixes, the same form String returns, with the
+// non-default policy or seconds suffixes, the same form String
+// returns, with the
 // preserved expression spelling and the canonical timezone name, for
 // config values, flags and other text
 // storage. The value receiver means a Schedule marshals the same
@@ -104,8 +116,8 @@ func (s Schedule) MarshalText() ([]byte, error) { //nolint:gocritic // value rec
 
 // UnmarshalText loads the MarshalText form through ParseWithOptions:
 // an expression, the exact separator " @ ", a timezone, and optionally
-// " fold=<name>" and " gap=<name>" suffixes in any order, each at most
-// once. Structural
+// " fold=<name>", " gap=<name>" and " seconds=<true|false>" suffixes
+// in any order, each at most once. Structural
 // problems wrap ErrInvalidSchedule; a malformed expression, unknown
 // timezone or unavailable runtime timezone data wraps the same
 // sentinel Parse returns. A failed load leaves the receiver
@@ -158,8 +170,9 @@ func (s *Schedule) load(expression, timezone string, options Options) error {
 // case-variant keys (matched case-insensitively), either of which
 // can silently change which schedule a stored document means, so the
 // token stream is checked directly: one object, the expression and
-// timezone keys plus optional fold and gap keys, each once and
-// spelled exactly, with string values and nothing after the object.
+// timezone keys plus optional fold, gap and seconds keys, each once
+// and spelled exactly, with string values, a boolean seconds value
+// and nothing after the object.
 // An unknown policy name is structural, like an unknown field.
 func decodeScheduleJSON(data []byte) (expression, timezone string, options Options, err error) {
 	decoder := json.NewDecoder(bytes.NewReader(data))
@@ -171,6 +184,7 @@ func decodeScheduleJSON(data []byte) (expression, timezone string, options Optio
 		return "", "", Options{}, fmt.Errorf("%w: serialized schedule must be a JSON object", ErrInvalidSchedule)
 	}
 	var expressionPtr, timezonePtr, foldPtr, gapPtr *string
+	var secondsPtr *bool
 	for decoder.More() {
 		keyToken, tokenErr := decoder.Token()
 		if tokenErr != nil {
@@ -180,12 +194,20 @@ func decodeScheduleJSON(data []byte) (expression, timezone string, options Optio
 		key := keyToken.(string) //nolint:errcheck,forcetypeassert // encoding/json object keys are always strings
 		// Key problems are reported before value problems, so an
 		// unknown field is named as unknown whatever its value is.
-		if fieldErr := checkScheduleField(key, expressionPtr, timezonePtr, foldPtr, gapPtr); fieldErr != nil {
+		if fieldErr := checkScheduleField(key, expressionPtr, timezonePtr, foldPtr, gapPtr, secondsPtr); fieldErr != nil {
 			return "", "", Options{}, fieldErr
 		}
 		valueToken, tokenErr := decoder.Token()
 		if tokenErr != nil {
 			return "", "", Options{}, fmt.Errorf("%w: %v", ErrInvalidSchedule, tokenErr) //nolint:errorlint // exactly one sentinel is the contract
+		}
+		if key == secondsField {
+			value, ok := valueToken.(bool)
+			if !ok {
+				return "", "", Options{}, fmt.Errorf("%w: field %q must be a boolean", ErrInvalidSchedule, key)
+			}
+			secondsPtr = &value
+			continue
 		}
 		value, ok := valueToken.(string)
 		if !ok {
@@ -202,13 +224,13 @@ func decodeScheduleJSON(data []byte) (expression, timezone string, options Optio
 			gapPtr = &value
 		}
 	}
-	return finishScheduleJSON(decoder, expressionPtr, timezonePtr, foldPtr, gapPtr)
+	return finishScheduleJSON(decoder, expressionPtr, timezonePtr, foldPtr, gapPtr, secondsPtr)
 }
 
 // finishScheduleJSON verifies the object actually closes with nothing
 // after it, the required fields are present, and the optional policy
 // names resolve.
-func finishScheduleJSON(decoder *json.Decoder, expressionPtr, timezonePtr, foldPtr, gapPtr *string) (expression, timezone string, options Options, err error) {
+func finishScheduleJSON(decoder *json.Decoder, expressionPtr, timezonePtr, foldPtr, gapPtr *string, secondsPtr *bool) (expression, timezone string, options Options, err error) {
 	// The closing brace must actually be there: More returning
 	// false does not guarantee it on every Go version, since it
 	// also returns false at EOF after a complete final value, so a
@@ -224,6 +246,9 @@ func finishScheduleJSON(decoder *json.Decoder, expressionPtr, timezonePtr, foldP
 	options, err = resolveSerializedPolicies(foldPtr, gapPtr)
 	if err != nil {
 		return "", "", Options{}, err
+	}
+	if secondsPtr != nil {
+		options.Seconds = *secondsPtr
 	}
 	return *expressionPtr, *timezonePtr, options, nil
 }
@@ -251,33 +276,36 @@ func resolveSerializedPolicies(foldPtr, gapPtr *string) (Options, error) {
 
 // checkScheduleField rejects an unknown or duplicate serialized
 // field name. A field already decoded has a non-nil pointer.
-func checkScheduleField(key string, expression, timezone, fold, gap *string) error {
-	var seen *string
+func checkScheduleField(key string, expression, timezone, fold, gap *string, seconds *bool) error {
+	var seen bool
 	switch key {
 	case "expression":
-		seen = expression
+		seen = expression != nil
 	case "timezone":
-		seen = timezone
+		seen = timezone != nil
 	case foldField:
-		seen = fold
+		seen = fold != nil
 	case gapField:
-		seen = gap
+		seen = gap != nil
+	case secondsField:
+		seen = seconds != nil
 	default:
 		return fmt.Errorf("%w: unknown field %q", ErrInvalidSchedule, key)
 	}
-	if seen != nil {
+	if seen {
 		return fmt.Errorf("%w: duplicate field %q", ErrInvalidSchedule, key)
 	}
 	return nil
 }
 
-// parsePolicySuffixes parses the optional "fold=<name>" and
-// "gap=<name>" tokens after the timezone in the text form, each at
-// most once. Anything else is structural: the timezone contains no
-// spaces, so a stray token cannot be part of it.
+// parsePolicySuffixes parses the optional "fold=<name>",
+// "gap=<name>" and "seconds=<true|false>" tokens after the timezone
+// in the text form, each at most once. Anything else is structural:
+// the timezone contains no spaces, so a stray token cannot be part
+// of it.
 func parsePolicySuffixes(tokens []string) (Options, error) {
 	var options Options
-	seenFold, seenGap := false, false
+	seenFold, seenGap, seenSeconds := false, false, false
 	for _, token := range tokens {
 		name, value, found := strings.Cut(token, "=")
 		if !found {
@@ -304,6 +332,19 @@ func parsePolicySuffixes(tokens []string) (Options, error) {
 				return Options{}, fmt.Errorf("%w: unknown gap policy %q", ErrInvalidSchedule, value)
 			}
 			options.Gap = gap
+		case secondsField:
+			if seenSeconds {
+				return Options{}, fmt.Errorf("%w: duplicate seconds suffix", ErrInvalidSchedule)
+			}
+			seenSeconds = true
+			switch value {
+			case "true":
+				options.Seconds = true
+			case "false":
+				options.Seconds = false
+			default:
+				return Options{}, fmt.Errorf("%w: unknown seconds value %q", ErrInvalidSchedule, value)
+			}
 		default:
 			return Options{}, fmt.Errorf("%w: unknown serialized schedule suffix %q", ErrInvalidSchedule, token)
 		}

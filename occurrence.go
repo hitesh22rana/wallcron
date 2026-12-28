@@ -1,6 +1,10 @@
 package wallcron
 
-import "time"
+import (
+	"slices"
+	"sort"
+	"time"
+)
 
 // Next returns the first occurrence strictly after after, in UTC, or the
 // zero time when the schedule has no occurrence within the search
@@ -19,13 +23,14 @@ import "time"
 // 23:01 second-fold on the previous date), and for a gap-shifted
 // schedule, whose shifted occurrence can land on the anchor's date
 // from the previous wall date (a fully skipped day shifted forward);
-// within each matching date it walks the sorted hour/minute
-// combinations. Wall times in a daylight-saving gap follow the gap
+// within each matching date it walks the sorted hour/minute/second
+// combinations, starting near the anchor. Wall times in a daylight-saving gap follow the gap
 // policy: skipped by default, or shifted forward or backward by the
 // length of the gap. Ambiguous wall times during fall-back follow the
-// fold policy: by default both instants when the minute or hour field
-// carries the star bit, keeping an every-minute or hourly cadence
-// through the repeated hour, and their earlier instant only when both
+// fold policy: by default both instants when the second, minute or
+// hour field carries the star bit, keeping an every-second,
+// every-minute or hourly cadence
+// through the repeated hour, and their earlier instant only when all
 // fields are fixed, so a fixed-time schedule runs once even when the
 // reference time sits inside the repeated hour; FoldFirst, FoldSecond
 // and FoldBoth override that rule.
@@ -211,45 +216,75 @@ func prevDateExhausted(dayStart, best time.Time) bool {
 
 // prevOnDay returns the latest occurrence on one matching wall-clock
 // date strictly before before, in UTC, applying the same segment and
-// fold rules as nextOnDay. On a single-segment date candidates ascend
-// with wall time, so scanning combinations in reverse finds the latest
-// first, and a date lying wholly at or after before needs no scan.
+// fold rules as nextOnDay. Combinations are visited in descending
+// wall order starting from the last one that can precede before: a
+// candidate is its wall time read at a segment offset, so it precedes
+// before only when the wall time precedes before read at a segment
+// offset. That bound, and checking only the per-source wall
+// intervals that can beat the first candidate found, keep a dense
+// seconds schedule from rescanning the whole date on every step. On a
+// single-segment date candidates descend with wall time, so the
+// first candidate before before is the latest.
 func (s *Schedule) prevOnDay(year int, month time.Month, day int, before time.Time) time.Time {
 	dayStart := time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
 	segments := dayOffsetSegments(dayStart, s.location)
 	if len(segments) == 1 {
-		return s.prevSingleSegment(dayStart, segments, before)
+		bound := before.UTC().Add(time.Duration(segments[0].offset) * time.Second)
+		for index := s.lastComboBeforeDay(dayStart, bound); index >= 0; index-- {
+			wall := dayStart.Add(time.Duration(s.comboSecondOfDay(index)) * time.Second)
+			candidate, _ := segmentCandidate(wall, segments, 0)
+			if candidate.Before(before) && !candidate.IsZero() {
+				return candidate.UTC()
+			}
+		}
+		return time.Time{}
+	}
+	sources := s.wallSources(segments, dayStart)
+	bound := s.prevWallBound(sources, dayStart, before)
+	if !bound.After(dayStart) {
+		return time.Time{}
+	}
+	start := s.comboCount() - 1
+	if bound.Before(dayStart.Add(24 * time.Hour)) {
+		start = s.lastComboBefore(int(bound.Sub(dayStart) / time.Second))
 	}
 	var best time.Time
-	fast := s.defaultShaped()
-	firstOnly := s.selection == foldFirstOnly
-	hours := s.fields[hourField].values
-	minutes := s.fields[minuteField].values
-	for hi := len(hours) - 1; hi >= 0; hi-- {
-		for mi := len(minutes) - 1; mi >= 0; mi-- {
-			wall := dayStart.Add(time.Duration(hours[hi])*time.Hour + time.Duration(minutes[mi])*time.Minute)
-			if fast {
-				// Default-shaped fast path: loop the segments
-				// directly, as before policies existed.
-				for i := range segments {
-					candidate, ok := segmentCandidate(wall, segments, i)
-					if !ok {
-						continue
-					}
-					if candidate.Before(before) && laterOccurrence(candidate, best) {
-						best = candidate
-					}
-					if firstOnly {
-						break
-					}
-				}
-				continue
+	for index := start; index >= 0; index-- {
+		wall := dayStart.Add(time.Duration(s.comboSecondOfDay(index)) * time.Second)
+		best = s.prevCandidateOnWall(wall, segments, before, best)
+		if !best.IsZero() {
+			break
+		}
+	}
+	if best.IsZero() {
+		return best.UTC()
+	}
+	// The first candidate found scanning wall order downward need not
+	// be the latest: a fold's later wall times can produce earlier
+	// instants. But a combination that beats best must produce a
+	// candidate in (best, before), so per source its wall time lies
+	// in the interval between best and before read at that source's
+	// offset, intersected with the source's wall interval. Checking
+	// only those intervals keeps a dense seconds schedule from
+	// rescanning the fold on every step.
+	for _, source := range sources {
+		lo := best.Add(time.Duration(source.offset) * time.Second)
+		hi := before.UTC().Add(time.Duration(source.offset) * time.Second)
+		if lo.Before(source.start.Add(-time.Second)) {
+			lo = source.start.Add(-time.Second)
+		}
+		if hi.After(source.end) {
+			hi = source.end
+		}
+		start := s.firstComboAfterDay(dayStart, lo)
+		for index := s.lastComboBeforeDay(dayStart, hi); index >= start; index-- {
+			wall := dayStart.Add(time.Duration(s.comboSecondOfDay(index)) * time.Second)
+			if !wall.Add(-time.Duration(source.offset) * time.Second).After(best) {
+				// Earlier walls from this source cannot beat best;
+				// other sources have their own loops.
+				break
 			}
-			s.eachWallCandidate(wall, segments, func(candidate time.Time) {
-				if candidate.Before(before) && laterOccurrence(candidate, best) {
-					best = candidate
-				}
-			})
+			best = s.prevCandidateOnWall(wall, segments, before, best)
 		}
 	}
 	return best.UTC()
@@ -288,8 +323,8 @@ func isLeapYear(year int) bool {
 
 // nextOnDay returns the earliest occurrence on one matching wall-clock
 // date strictly after after, in UTC. The date's offset segments are
-// resolved once, so the hour/minute combinations cost only arithmetic
-// however many of them fall in a gap or at or before after.
+// resolved once, so the hour/minute/second combinations cost only
+// arithmetic however many of them fall in a gap or at or before after.
 //
 // Under each segment's offset a wall time maps to one candidate
 // instant, which occurs exactly when it lies inside that segment: a
@@ -298,50 +333,428 @@ func isLeapYear(year int) bool {
 // one per segment. The fold policy selects among occurring candidates
 // and the gap policy decides a wall time with none (see
 // eachWallCandidate). On a date with an
-// offset transition every combination is examined and the earliest candidate
-// strictly after after wins, because wall order is not instant order
-// across a fold: examining 01:00 before 01:59 in wall order encounters
-// the second fold of 01:00 (06:00Z) before the earlier first fold of
-// 01:59 (05:59Z), so returning the first candidate past after in wall
-// order would skip occurrences. On a single-segment date candidates
-// ascend with wall time, so the first candidate past after is the earliest,
-// and a date lying wholly at or before after (the previous date a
-// both-folds search examines) needs no scan at all.
+// offset transition combinations are examined in ascending wall order
+// and the earliest candidate strictly after after wins, because wall
+// order is not instant order across a fold: examining 01:00 before
+// 01:59 in wall order encounters the second fold of 01:00 (06:00Z in
+// New York) before the earlier first fold of 01:59 (05:59Z), so
+// returning the first candidate past after in wall order would skip
+// occurrences. The scan still starts near after: a candidate
+// follows after only when its wall time follows after read at a
+// segment offset. Once a candidate is found, only the per-source
+// wall intervals that can beat it are checked. Those bounds keep a
+// dense seconds schedule from rescanning the whole date on every
+// step. On a single-segment date candidates ascend with wall
+// time, so the first candidate past after is the earliest, and a date
+// lying wholly at or before after (the previous date a both-folds
+// search examines) needs no scan at all.
 func (s *Schedule) nextOnDay(year int, month time.Month, day int, after time.Time) time.Time {
 	dayStart := time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
 	segments := dayOffsetSegments(dayStart, s.location)
 	if len(segments) == 1 {
-		return s.nextSingleSegment(dayStart, segments, after)
+		bound := after.UTC().Add(time.Duration(segments[0].offset) * time.Second)
+		for index, count := s.firstComboAfterDay(dayStart, bound), s.comboCount(); index < count; index++ {
+			wall := dayStart.Add(time.Duration(s.comboSecondOfDay(index)) * time.Second)
+			candidate, _ := segmentCandidate(wall, segments, 0)
+			if candidate.After(after) && !candidate.IsZero() {
+				return candidate.UTC()
+			}
+		}
+		return time.Time{}
+	}
+	sources := s.wallSources(segments, dayStart)
+	bound := s.nextWallBound(sources, dayStart, after)
+	if !bound.Before(dayStart.Add(24 * time.Hour)) {
+		return time.Time{}
+	}
+	start := 0
+	if !bound.Before(dayStart) {
+		start = s.firstComboAfter(int(bound.Sub(dayStart) / time.Second))
 	}
 	var best time.Time
-	fast := s.defaultShaped()
-	firstOnly := s.selection == foldFirstOnly
-	for _, hour := range s.fields[hourField].values {
-		for _, minute := range s.fields[minuteField].values {
-			wall := dayStart.Add(time.Duration(hour)*time.Hour + time.Duration(minute)*time.Minute)
-			if fast {
-				for i := range segments {
-					candidate, ok := segmentCandidate(wall, segments, i)
-					if !ok {
-						continue
-					}
-					if candidate.After(after) && earlierOccurrence(candidate, best) {
-						best = candidate
-					}
-					if firstOnly {
-						break
-					}
-				}
-				continue
+	for index, count := start, s.comboCount(); index < count; index++ {
+		wall := dayStart.Add(time.Duration(s.comboSecondOfDay(index)) * time.Second)
+		best = s.nextCandidateOnWall(wall, segments, after, best)
+		if !best.IsZero() {
+			break
+		}
+	}
+	if best.IsZero() {
+		return best.UTC()
+	}
+	// The first candidate found scanning wall order need not be the
+	// earliest: a fold's later wall times can produce earlier
+	// instants. But a combination that beats best must produce a
+	// candidate in (after, best), so per source its wall time lies
+	// in the interval between after and best read at that source's
+	// offset, intersected with the source's wall interval. Checking
+	// only those intervals keeps a dense seconds schedule from
+	// rescanning the fold on every step.
+	for _, source := range sources {
+		lo := after.UTC().Add(time.Duration(source.offset) * time.Second)
+		hi := best.Add(time.Duration(source.offset) * time.Second)
+		if lo.Before(source.start.Add(-time.Second)) {
+			lo = source.start.Add(-time.Second)
+		}
+		if hi.After(source.end) {
+			hi = source.end
+		}
+		end := s.lastComboBeforeDay(dayStart, hi)
+		for index := s.firstComboAfterDay(dayStart, lo); index <= end; index++ {
+			wall := dayStart.Add(time.Duration(s.comboSecondOfDay(index)) * time.Second)
+			if !wall.Add(-time.Duration(source.offset) * time.Second).Before(best) {
+				// Later walls from this source cannot beat best;
+				// other sources have their own loops.
+				break
 			}
-			s.eachWallCandidate(wall, segments, func(candidate time.Time) {
-				if candidate.After(after) && earlierOccurrence(candidate, best) {
-					best = candidate
-				}
-			})
+			best = s.nextCandidateOnWall(wall, segments, after, best)
 		}
 	}
 	return best.UTC()
+}
+
+// nextCandidateOnWall folds one wall time's candidates into best:
+// the earliest candidate strictly after after wins.
+func (s *Schedule) nextCandidateOnWall(wall time.Time, segments []offsetSegment, after, best time.Time) time.Time {
+	if s.defaultShaped() {
+		// Default-shaped fast path: loop the segments directly, as
+		// before policies existed.
+		for i := range segments {
+			candidate, ok := segmentCandidate(wall, segments, i)
+			if !ok {
+				continue
+			}
+			if candidate.After(after) && earlierOccurrence(candidate, best) {
+				best = candidate
+			}
+			if s.selection == foldFirstOnly {
+				break
+			}
+		}
+		return best
+	}
+	s.eachWallCandidate(wall, segments, func(candidate time.Time) {
+		if candidate.After(after) && earlierOccurrence(candidate, best) {
+			best = candidate
+		}
+	})
+	return best
+}
+
+// prevCandidateOnWall mirrors nextCandidateOnWall in reverse.
+func (s *Schedule) prevCandidateOnWall(wall time.Time, segments []offsetSegment, before, best time.Time) time.Time {
+	if s.defaultShaped() {
+		for i := range segments {
+			candidate, ok := segmentCandidate(wall, segments, i)
+			if !ok {
+				continue
+			}
+			if candidate.Before(before) && laterOccurrence(candidate, best) {
+				best = candidate
+			}
+			if s.selection == foldFirstOnly {
+				break
+			}
+		}
+		return best
+	}
+	s.eachWallCandidate(wall, segments, func(candidate time.Time) {
+		if candidate.Before(before) && laterOccurrence(candidate, best) {
+			best = candidate
+		}
+	})
+	return best
+}
+
+// wallSource is one way a wall time on a date becomes a candidate:
+// a segment read at its offset over its wall interval, or a gap
+// interval read at the offset the gap policy shifts by. The wall
+// interval is [start, end); the first segment extends before the
+// date and the last past it, represented by bounds outside the date.
+type wallSource struct {
+	start, end time.Time
+	offset     int
+}
+
+func (s *Schedule) wallSources(segments []offsetSegment, dayStart time.Time) []wallSource {
+	intervals := make([]wallSource, len(segments))
+	for i, segment := range segments {
+		interval := wallSource{
+			start:  dayStart.Add(-24 * time.Hour),
+			end:    dayStart.Add(48 * time.Hour),
+			offset: segment.offset,
+		}
+		if i > 0 {
+			interval.start = segment.start.Add(time.Duration(segment.offset) * time.Second)
+		}
+		if i+1 < len(segments) {
+			interval.end = segments[i+1].start.Add(time.Duration(segment.offset) * time.Second)
+		}
+		intervals[i] = interval
+	}
+	sources := make([]wallSource, 0, len(segments)+1)
+	for i := range intervals {
+		sources = s.appendSelectedSourcePieces(sources, intervals, i)
+	}
+	for _, gap := range s.gapWallSources(segments) {
+		sources = append(sources, wallSource(gap))
+	}
+	return sources
+}
+
+// appendSelectedSourcePieces clips segment i's wall interval to where that
+// segment is the candidate the fold selection emits: every segment
+// under foldEvery, the first valid segment under foldFirstOnly, and
+// the second valid segment (or the only one) under foldSecondOnly.
+// Without the clip, a segment whose candidates are never emitted
+// still pulls the scan bound back to the fold start, and dense
+// iteration under an explicit fold policy rescans the fold on every
+// step. The interval is cut at every other segment's endpoints, so
+// each elementary piece has a constant set of valid segments.
+func (s *Schedule) appendSelectedSourcePieces(sources, intervals []wallSource, i int) []wallSource {
+	base := intervals[i]
+	if s.selection == foldEvery {
+		return append(sources, base)
+	}
+	var pointBuf [16]time.Time
+	points := pointBuf[:0]
+	points = append(points, base.start, base.end)
+	for j, other := range intervals {
+		if j == i {
+			continue
+		}
+		for _, point := range []time.Time{other.start, other.end} {
+			if point.After(base.start) && point.Before(base.end) {
+				points = append(points, point)
+			}
+		}
+	}
+	slices.SortFunc(points, func(a, b time.Time) int { return a.Compare(b) })
+	points = slices.CompactFunc(points, func(a, b time.Time) bool { return a.Equal(b) })
+	for k := 0; k+1 < len(points); k++ {
+		start, end := points[k], points[k+1]
+		if !s.sourceSelectedAt(intervals, i, start) {
+			continue
+		}
+		if len(sources) > 0 && sources[len(sources)-1].offset == base.offset && sources[len(sources)-1].end.Equal(start) {
+			sources[len(sources)-1].end = end
+		} else {
+			sources = append(sources, wallSource{start: start, end: end, offset: base.offset})
+		}
+	}
+	return sources
+}
+
+// sourceSelectedAt reports whether segment i is the emitted
+// candidate for wall times at start, under the fold selection.
+func (s *Schedule) sourceSelectedAt(intervals []wallSource, i int, start time.Time) bool {
+	earlier, later := 0, 0
+	for j, other := range intervals {
+		if j == i || start.Before(other.start) || !start.Before(other.end) {
+			continue
+		}
+		if j < i {
+			earlier++
+		} else {
+			later++
+		}
+	}
+	if s.selection == foldFirstOnly {
+		return earlier == 0
+	}
+	return earlier == 1 || (earlier == 0 && later == 0)
+}
+
+// firstComboAfterDay returns the first combination index whose wall
+// time is strictly after bound, clamped to the date: 0 when bound
+// precedes the date, comboCount when it reaches past it.
+func (s *Schedule) firstComboAfterDay(dayStart, bound time.Time) int {
+	if bound.Before(dayStart) {
+		return 0
+	}
+	return s.firstComboAfter(int(bound.Sub(dayStart) / time.Second))
+}
+
+// lastComboBeforeDay returns the last combination index whose wall
+// time is strictly before bound, clamped to the date: -1 when bound
+// reaches no combination, the last index when it passes the date. A
+// fractional bound includes the combination at its floored second.
+func (s *Schedule) lastComboBeforeDay(dayStart, bound time.Time) int {
+	if !bound.After(dayStart) {
+		return -1
+	}
+	if !bound.Before(dayStart.Add(24 * time.Hour)) {
+		return s.comboCount() - 1
+	}
+	threshold := int(bound.Sub(dayStart) / time.Second)
+	if bound.Nanosecond() != 0 {
+		threshold++
+	}
+	return s.lastComboBefore(threshold)
+}
+
+// nextWallBound returns a wall time (UTC container) such that no
+// combination at or before it can produce a candidate strictly after
+// after, and combinations after it might. Each source contributes
+// candidates from wall times in its wall interval read at its
+// offset; the bound is the earliest threshold across the sources
+// that are live on the scanned date. A source whose interval does
+// not intersect the date, or whose latest wall time on the date
+// cannot follow after, is dead and contributes nothing: on a fully
+// skipped day every source is dead, and the bound is the date's end,
+// so the date is not scanned at all. The per-source thresholds are
+// what keep the scan start tight on a fold date, where the smallest
+// offset alone would start it a fold-length before the anchor's wall
+// time.
+func (s *Schedule) nextWallBound(sources []wallSource, dayStart, after time.Time) time.Time {
+	bound := dayStart.Add(24 * time.Hour)
+	found := false
+	for _, source := range sources {
+		intervalStart := maxTime(source.start, dayStart)
+		intervalEnd := minTime(source.end, dayStart.Add(24*time.Hour))
+		if !intervalStart.Before(intervalEnd) {
+			continue
+		}
+		// The latest wall time of the interval must follow after
+		// read at the source offset for the source to be live.
+		if !intervalEnd.Add(-time.Second).After(after.UTC().Add(time.Duration(source.offset) * time.Second)) {
+			continue
+		}
+		threshold := after.UTC().Add(time.Duration(source.offset) * time.Second)
+		// Floor to a whole second: combinations are whole seconds,
+		// and one at the floored second cannot follow after.
+		threshold = threshold.Truncate(time.Second)
+		if wallStart := intervalStart.Add(-time.Second); wallStart.After(threshold) {
+			threshold = wallStart
+		}
+		if !found || threshold.Before(bound) {
+			bound = threshold
+			found = true
+		}
+	}
+	return bound
+}
+
+// prevWallBound mirrors nextWallBound: no combination at or after
+// the returned wall time can produce a candidate strictly before
+// before, and a date with no live source bounds at its start.
+func (s *Schedule) prevWallBound(sources []wallSource, dayStart, before time.Time) time.Time {
+	bound := dayStart
+	found := false
+	for _, source := range sources {
+		intervalStart := maxTime(source.start, dayStart)
+		intervalEnd := minTime(source.end, dayStart.Add(24*time.Hour))
+		if !intervalStart.Before(intervalEnd) {
+			continue
+		}
+		if !intervalStart.Before(before.UTC().Add(time.Duration(source.offset) * time.Second)) {
+			continue
+		}
+		threshold := before.UTC().Add(time.Duration(source.offset) * time.Second)
+		if threshold.Nanosecond() != 0 {
+			// A combination at the floored second still precedes
+			// a fractional bound.
+			threshold = threshold.Truncate(time.Second).Add(time.Second)
+		}
+		if intervalEnd.Before(threshold) {
+			threshold = intervalEnd
+		}
+		if !found || threshold.After(bound) {
+			bound = threshold
+			found = true
+		}
+	}
+	return bound
+}
+
+func maxTime(a, b time.Time) time.Time {
+	if a.After(b) {
+		return a
+	}
+	return b
+}
+
+func minTime(a, b time.Time) time.Time {
+	if a.Before(b) {
+		return a
+	}
+	return b
+}
+
+// gapWallSources describes the wall intervals gap-shifted
+// candidates come from on a date: each spring-forward gap between
+// the segments, read at the pre-transition offset for
+// GapShiftForward and the post-transition offset for
+// GapShiftBackward. It returns none under GapSkip or when the date
+// has no gap.
+type gapSource struct {
+	start, end time.Time
+	offset     int
+}
+
+func (s *Schedule) gapWallSources(segments []offsetSegment) []gapSource {
+	if s.options.Gap == GapSkip {
+		return nil
+	}
+	var sources []gapSource
+	for i := 0; i+1 < len(segments); i++ {
+		before, after := segments[i].offset, segments[i+1].offset
+		if after <= before {
+			continue
+		}
+		transition := segments[i+1].start
+		source := gapSource{
+			start:  transition.Add(time.Duration(before) * time.Second),
+			end:    transition.Add(time.Duration(after) * time.Second),
+			offset: before,
+		}
+		if s.options.Gap == GapShiftBackward {
+			source.offset = after
+		}
+		sources = append(sources, source)
+	}
+	return sources
+}
+
+// comboCount is the number of hour/minute/second combinations in a
+// matching date: up to 86400 for an every-second schedule, 1440 for
+// an every-minute five-field one.
+func (s *Schedule) comboCount() int {
+	return len(s.fields[secondField].values) *
+		len(s.fields[minuteField].values) *
+		len(s.fields[hourField].values)
+}
+
+// comboSecondOfDay returns the wall second-of-day of the index-th
+// combination in ascending wall order, decomposing the index instead
+// of materializing the combinations, so a dense seconds schedule
+// stores no per-combination state.
+func (s *Schedule) comboSecondOfDay(index int) int {
+	seconds := s.fields[secondField].values
+	minutes := s.fields[minuteField].values
+	second := seconds[index%len(seconds)]
+	index /= len(seconds)
+	minute := minutes[index%len(minutes)]
+	hour := s.fields[hourField].values[index/len(minutes)]
+	return hour*3600 + minute*60 + second
+}
+
+// firstComboAfter returns the first combination index whose wall
+// second-of-day is strictly greater than threshold, or comboCount
+// when there is none.
+func (s *Schedule) firstComboAfter(threshold int) int {
+	return sort.Search(s.comboCount(), func(index int) bool {
+		return s.comboSecondOfDay(index) > threshold
+	})
+}
+
+// lastComboBefore returns the last combination index whose wall
+// second-of-day is strictly less than threshold, or -1 when there
+// is none.
+func (s *Schedule) lastComboBefore(threshold int) int {
+	return sort.Search(s.comboCount(), func(index int) bool {
+		return s.comboSecondOfDay(index) >= threshold
+	}) - 1
 }
 
 // Zero means no occurrence, so any nonzero candidate beats it in
@@ -409,13 +822,14 @@ func dayOffsetSegments(dayStart time.Time, location *time.Location) []offsetSegm
 }
 
 // Matches reports whether instant is an occurrence of the schedule.
-// Alignment is by local wall time: the instant's local second and
+// Alignment is by local wall time: the instant's local second must be
+// in the seconds field (zero for a five-field schedule) and its
 // nanosecond must be zero (gap-shifted occurrences below are the
 // exception), so a historical offset with seconds (for example
 // midnight in Europe/Paris in 1890, 23:50:39Z) still matches.
 // A repeated wall time matches at the instants the fold policy selects
-// (by default both for star minute or hour fields, only the first when
-// both are fixed), exactly as Next enumerates occurrences. A
+// (by default both for star second, minute or hour fields, only the
+// first when all three are fixed), exactly as Next enumerates occurrences. A
 // gap-shifted occurrence matches at its shifted instant, whose local
 // wall time is the scheduled wall time moved by the length of the gap
 // and need not itself satisfy the fields; when that gap length is not
@@ -431,10 +845,11 @@ func (s *Schedule) Matches(instant time.Time) bool {
 		return s.matchesShifted(instant)
 	}
 	local := instant.In(s.location)
-	if local.Second() != 0 || local.Nanosecond() != 0 {
+	if local.Nanosecond() != 0 {
 		return false
 	}
-	if !s.fields[minuteField].contains(local.Minute()) ||
+	if !s.fields[secondField].contains(local.Second()) ||
+		!s.fields[minuteField].contains(local.Minute()) ||
 		!s.fields[hourField].contains(local.Hour()) ||
 		!s.fields[monthField].contains(int(local.Month())) ||
 		!s.matchesDay(local.Day(), int(local.Weekday())) {
@@ -450,7 +865,7 @@ func (s *Schedule) Matches(instant time.Time) bool {
 	// applies).
 	year, month, day := local.Date()
 	dayStart := time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
-	wall := dayStart.Add(time.Duration(local.Hour())*time.Hour + time.Duration(local.Minute())*time.Minute)
+	wall := dayStart.Add(time.Duration(local.Hour())*time.Hour + time.Duration(local.Minute())*time.Minute + time.Duration(local.Second())*time.Second)
 	matched := false
 	s.eachWallCandidate(wall, dayOffsetSegments(dayStart, s.location), func(candidate time.Time) {
 		if candidate.Equal(instant) {
@@ -478,11 +893,12 @@ func (s *Schedule) matchesShifted(instant time.Time) bool {
 	dayStart := time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
 	for _, segment := range dayOffsetSegments(dayStart, s.location) {
 		wall := instant.UTC().Add(time.Duration(segment.offset) * time.Second)
-		if wall.Second() != 0 || wall.Nanosecond() != 0 {
+		if wall.Nanosecond() != 0 {
 			continue
 		}
 		wallYear, wallMonth, wallDay := wall.Date()
-		if !s.fields[minuteField].contains(wall.Minute()) ||
+		if !s.fields[secondField].contains(wall.Second()) ||
+			!s.fields[minuteField].contains(wall.Minute()) ||
 			!s.fields[hourField].contains(wall.Hour()) ||
 			!s.fields[monthField].contains(int(wallMonth)) ||
 			!s.matchesDay(wallDay, int(wall.Weekday())) {
@@ -502,45 +918,6 @@ func (s *Schedule) matchesShifted(instant time.Time) bool {
 	return false
 }
 
-// nextSingleSegment is nextOnDay for a date with one offset segment:
-// candidates ascend with wall time, so the first past after wins, and
-// a date lying wholly at or before after needs no scan. Every policy
-// agrees here, since each wall time occurs exactly once.
-func (s *Schedule) nextSingleSegment(dayStart time.Time, segments []offsetSegment, after time.Time) time.Time {
-	if !dayStart.Add(24*time.Hour - time.Duration(segments[0].offset)*time.Second).After(after) {
-		return time.Time{}
-	}
-	for _, hour := range s.fields[hourField].values {
-		for _, minute := range s.fields[minuteField].values {
-			wall := dayStart.Add(time.Duration(hour)*time.Hour + time.Duration(minute)*time.Minute)
-			candidate, _ := segmentCandidate(wall, segments, 0)
-			if candidate.After(after) && !candidate.IsZero() {
-				return candidate.UTC()
-			}
-		}
-	}
-	return time.Time{}
-}
-
-// prevSingleSegment mirrors nextSingleSegment in reverse.
-func (s *Schedule) prevSingleSegment(dayStart time.Time, segments []offsetSegment, before time.Time) time.Time {
-	if !dayStart.Add(-time.Duration(segments[0].offset) * time.Second).Before(before) {
-		return time.Time{}
-	}
-	hours := s.fields[hourField].values
-	minutes := s.fields[minuteField].values
-	for hi := len(hours) - 1; hi >= 0; hi-- {
-		for mi := len(minutes) - 1; mi >= 0; mi-- {
-			wall := dayStart.Add(time.Duration(hours[hi])*time.Hour + time.Duration(minutes[mi])*time.Minute)
-			candidate, _ := segmentCandidate(wall, segments, 0)
-			if candidate.Before(before) && !candidate.IsZero() {
-				return candidate.UTC()
-			}
-		}
-	}
-	return time.Time{}
-}
-
 // defaultShaped reports whether the schedule's policies reduce to
 // the pre-policy candidate rule (gap wall times skipped, fold
 // instants first-only or every), so nextOnDay and prevOnDay can loop
@@ -550,7 +927,7 @@ func (s *Schedule) defaultShaped() bool {
 }
 
 // eachWallCandidate emits the occurrence instants of one wall time
-// (a UTC container at minute precision) under the date's offset
+// (a UTC container at second precision) under the date's offset
 // segments, applying the fold and gap policies. A wall time that
 // occurs once emits that instant under every fold policy. A repeated
 // wall time emits its first, second or every instant per the fold
