@@ -202,9 +202,10 @@ classifies patch, minor and major changes. Within the v1 line: no
 exported API removal or rename, no removing, renaming or retyping an
 exported struct field, no exported field added to `Schedule`, no
 signature, underlying-type (other than appending a field to
-`Options` or `Fields` as permitted below), constant-typedness or
-method-receiver (value versus pointer) change, no new mutable
-exported variable
+`Options` or `Fields` as permitted below, or changing the
+unexported representation of the opaque `Schedule` while preserving
+documented semantics), constant-typedness or method-receiver
+(value versus pointer) change, no new mutable exported variable
 other than a sentinel error, no method added to an existing type,
 where not already present, in the encoding, formatting or logging
 families (`String`, `Format`, `GoString`, `Error`, any `Marshal*`
@@ -269,10 +270,9 @@ underlying type and is exempt from the underlying-type rule above;
 `Options` or `Fields`, and reliance on their exact structural
 identity, including assignment or conversion to or from an
 independently declared matching struct type, are not promised, and
-neither is
-relying on a type not satisfying some other optional interface
-outside the families above. The dependency promise covers `go.mod`
-only; Makefile-pinned tools and the archive script's
+neither is relying on a type not satisfying some other optional
+interface outside the families above. The dependency promise covers
+`go.mod` only; Makefile-pinned tools and the archive script's
 `golang.org/x/mod` use are outside it and may change in any release.
 Darwin and wasm are best-effort only as to CI coverage and runtime
 timezone loading, neither of which is guaranteed there. Error and

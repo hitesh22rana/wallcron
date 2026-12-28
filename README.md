@@ -546,15 +546,18 @@ makes an existing type satisfy such an interface.
   literals), not positionally. New struct fields are only ever
   appended: existing fields keep their order, type and tags, and no
   unexported fields are added to `Options` or `Fields`. Appending a
-  field necessarily changes that struct's underlying type; that
-  specific change is the permitted minor evolution above, not the
-  major-version underlying-type change below, which covers every
-  other type and every other underlying-type change to these two. A new
-  `Options` field is opt-in and its zero value preserves current
-  behaviour, and `Options` stays comparable so it remains usable as a
-  map key; a new `Fields` field may be non-zero for schedules that
-  already exist, so a snapshot comparison can legitimately change in
-  a minor release. Existing policy constants keep their numeric
+  field necessarily changes that struct's underlying type, and with
+  it the underlying type of `Schedule`, which holds an `Options`;
+  those specific changes, and any other change to the unexported
+  representation of the opaque `Schedule` that preserves documented
+  semantics, are the permitted evolution above, not the
+  major-version underlying-type change below, which covers every other
+  underlying-type change. A new `Options` field is opt-in and its zero
+  value preserves current behaviour, and `Options` stays comparable so
+  it remains usable as a map key; a new `Fields` field may be non-zero
+  for schedules that already exist, so a snapshot comparison can
+  legitimately change in a minor release. Existing policy
+  constants keep their numeric
   values and serialized names, with new constants only appended and
   only taking effect when explicitly selected, and new sentinel
   errors appear only for new failure modes. A minor release does not
@@ -723,10 +726,9 @@ What this does not promise:
   itself promises is never a bug fix: that is a major version.
 - Undocumented behaviour is not API: internal packages, struct
   internals seen through reflection or `fmt` on a bare value, the
-  internal shape of a canonical string beyond whole-string
-  equality, a direct encoding of `Options` or `Fields`, manifest
-  array order and `profile`
-  format beyond field meaning, and exact timings. Documented
+  internal shape of a canonical string beyond whole-string equality, a
+  direct encoding of `Options` or `Fields`, manifest array order and
+  `profile` format beyond field meaning, and exact timings. Documented
   laziness and search bounds are contract; wall-clock performance
   is not.
 - Fixes land on the latest v1 minor line only: upgrade within v1 to
@@ -746,19 +748,19 @@ What this does not promise:
 Anything outside these guarantees and the bug-fix and security
 exceptions above, removing, renaming or retyping an exported struct
 field, adding an exported field to `Schedule`, changing a type's
-underlying type other than by appending a field to `Options` or
-`Fields` as permitted above, changing a constant between typed and
-untyped, changing a method receiver between value and pointer,
-adding a
-method in the encoding, formatting or logging families named above,
-adding a new mutable exported variable other than a sentinel error,
-changing documented semantics, accepting a documented rejection by
-default, loosening serialized-form strictness, reinterpreting a
-serialized field, changing the canonical identity of a schedule that
-uses no new behaviour, removing a timezone name or changing its
-resolution, or raising the Go floor in any form, requires a v2 module
-(`github.com/hitesh22rana/wallcron/v2`) so v1 consumers are never
-broken by an upgrade they did not choose.
+underlying type other than by appending a field to `Options` or `Fields`
+as permitted above or by changing the unexported representation of the
+opaque `Schedule` while preserving documented semantics, changing a
+constant between typed and untyped, changing a method receiver between
+value and pointer, adding a method in the encoding, formatting or
+logging families named above, adding a new mutable exported variable
+other than a sentinel error, changing documented semantics, accepting a
+documented rejection by default, loosening serialized-form strictness,
+reinterpreting a serialized field, changing the canonical identity of a
+schedule that uses no new behaviour, removing a timezone name or
+changing its resolution, or raising the Go floor in any form, requires a
+v2 module (`github.com/hitesh22rana/wallcron/v2`) so v1 consumers are
+never broken by an upgrade they did not choose.
 
 ## Testing and fixtures
 

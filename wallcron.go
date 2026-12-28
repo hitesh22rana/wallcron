@@ -121,9 +121,10 @@
 // and sql.Scanner, or IsZero for omitzero). Removing, renaming or
 // retyping an exported struct field, changing a type's underlying
 // type other than by appending a field to Options or Fields as
-// permitted below, changing a constant between typed and untyped,
-// or changing a method receiver between value and pointer is a
-// major version.
+// permitted below or by changing the unexported representation of
+// the opaque Schedule while preserving documented semantics,
+// changing a constant between typed and untyped, or changing a
+// method receiver between value and pointer is a major version.
 // Relying on a type not satisfying some other optional interface is
 // not promised. New Options and Fields fields are only appended,
 // existing fields keep order, type and tags, and no unexported
@@ -170,18 +171,17 @@
 // since error message text is not API; the exact invalid-schedule
 // String diagnostic above is the one promised diagnostic string.
 // The Go 1.23 floor is not raised at all within v1, including a
-// patch-level go directive or a toolchain directive above 1.23.0,
-// and go.mod stays dependency-free with no require or
-// tool directives; Makefile-pinned tools and the archive script's
-// golang.org/x/mod use live outside go.mod and may change in any
-// release. Runtime timezone rules are not pinned: occurrence
-// instants and timezone availability follow the runtime timezone
-// database, and darwin and wasm are best-effort only as to CI
-// coverage and timezone loading, neither guaranteed there. Bug fixes
-// that bring behavior back in line with the documented contract
-// (including correcting a wc1 identity, without minting wc2), and
-// security fixes that must narrow accepted input, may ship in a
-// patch release with the same scope across accepted input, stored
+// patch-level go directive or a toolchain directive above 1.23.0, and
+// go.mod stays dependency-free with no require or tool directives;
+// Makefile-pinned tools and the archive script's golang.org/x/mod use
+// live outside go.mod and may change in any release. Runtime timezone
+// rules are not pinned: occurrence instants and timezone availability
+// follow the runtime timezone database, and darwin and wasm are
+// best-effort only as to CI coverage and timezone loading, neither
+// guaranteed there. Bug fixes that bring behavior back in line with the
+// documented contract (including correcting a wc1 identity, without
+// minting wc2), and security fixes that must narrow accepted input, may
+// ship in a patch release with the same scope across accepted input, stored
 // forms, identity and sentinel classification, called out in the
 // changelog, even where the wrong result was observable; neither
 // overrides the catalog only-add rule for a data correction.

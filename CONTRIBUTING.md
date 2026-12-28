@@ -111,21 +111,21 @@ every change before implementing it:
   the alias spelling; marshaling emits the existing canonical name,
   so older readers load the marshaled form, while a schedule whose
   canonical name is new to an older reader is rejected by it); and
-  new fields in
-  `data/timezones.json`, which consumer decoders must ignore when
-  unknown. A minor release may add a method that makes an existing
-  type satisfy some other optional interface, outside the encoding,
-  formatting and logging families in the major list; relying on not
-  satisfying such an interface is not promised.
+  new fields in `data/timezones.json`, which consumer decoders must
+  ignore when unknown. A minor release may add a method that makes an
+  existing type satisfy some other optional interface, outside the
+  encoding, formatting and logging families in the major list; relying
+  on not satisfying such an interface is not promised.
 - Major (a `/v2` module, never a v1 release): removing or renaming
   exported API; removing, renaming or retyping an exported struct
   field, or adding an exported field to `Schedule`; changing a
   signature, a type's underlying type other than by appending a
-  field to `Options` or `Fields` as permitted above, a constant
-  between typed and untyped, or a method receiver between value and
-  pointer; adding a
-  new mutable exported variable other than a sentinel error; adding
-  a method to an existing type, where not already present, in the
+  field to `Options` or `Fields` as permitted above or by changing
+  the unexported representation of the opaque `Schedule` while
+  preserving documented semantics, a constant between typed and
+  untyped, or a method receiver between value and pointer; adding
+  a new mutable exported variable other than a sentinel error; adding a
+  method to an existing type, where not already present, in the
   encoding, formatting or logging families (`String`, `Format`,
   `GoString`, `Error`, any `Marshal*` or `Unmarshal*`, `GobEncode`,
   `GobDecode`, `AppendText`, `AppendBinary`, `LogValue` for
@@ -150,15 +150,14 @@ every change before implementing it:
   unrecognized and is accepted or fails for its own underlying
   reason, for example `ErrTimezoneUnavailable` where the runtime
   cannot load a newly added zone; that recognition change is minor,
-  not a reclassification); adding any `require` or `tool` directive
-  to `go.mod` (runtime, test or tool dependency for consumers);
-  raising the Go
-  floor in any form, including a patch-level `go` directive such as
+  not a reclassification); adding any `require` or `tool` directive to
+  `go.mod` (runtime, test or tool dependency for consumers); raising the
+  Go floor in any form, including a patch-level `go` directive such as
   `go 1.23.1` or a `toolchain` directive above 1.23.0; or removing,
   moving or changing the meaning of existing fields in
-  `data/timezones.json` or moving the file. Manifest array order
-  and the `profile` format are not promised beyond field meaning,
-  so changing only those is not major.
+  `data/timezones.json` or moving the file. Manifest array order and the
+  `profile` format are not promised beyond field meaning, so changing
+  only those is not major.
 
 Error and panic message text is not API; sentinel identity is.
 The exact invalid-schedule `String` diagnostic

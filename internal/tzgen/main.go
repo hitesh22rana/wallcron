@@ -42,9 +42,12 @@
 // release, record the deviation, omissions included, in the
 // changelog and the manifest version field carries a deviation
 // suffix on the source release (opaque, not a parseable IANA release
-// name) while profile.source keeps naming the source release. A
-// release whose net effect after overrides adds no names or aliases
-// needs no catalog update and no release. Consumer manifest decoders
+// name) while profile.source keeps naming the source release. An
+// IANA release that adds no names or aliases, including a
+// removal-only or re-canonicalization-only release, is skipped
+// entirely: no catalog update, no release solely for it, and no
+// override or deviation recorded yet, so the catalog version does
+// not change. Consumer manifest decoders
 // must ignore unknown fields, including inside profile; array order
 // and the profile format are not promised beyond field meaning.
 package main
