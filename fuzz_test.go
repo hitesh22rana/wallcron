@@ -1,6 +1,7 @@
 package wallcron_test
 
 import (
+	"encoding/json"
 	"errors"
 	"testing"
 	"time"
@@ -9,8 +10,9 @@ import (
 )
 
 // FuzzParse properties: Parse never panics on input; a parsed schedule
-// round-trips through Expression/Timezone to an Equal schedule with an
-// identical Canonical; Next is strictly after the anchor or zero;
+// round-trips through Expression/Timezone and through JSON and text
+// serialization to an Equal schedule with an identical Canonical,
+// preserved expression spelling and canonical timezone; Next is strictly after the anchor or zero;
 // Prev is strictly before the anchor and matching, or zero; NextN
 // and a bounded Between agree step for step with a repeated-Next
 // cursor, including exhaustion below the bound and NextN never
@@ -61,6 +63,27 @@ func FuzzParse(f *testing.F) {
 		}
 		if !schedule.Equal(reparsed) || schedule.Canonical() != reparsed.Canonical() {
 			t.Fatalf("round trip changed identity: %q vs %q", schedule.Canonical(), reparsed.Canonical())
+		}
+		data, err := json.Marshal(schedule)
+		if err != nil {
+			t.Fatalf("Marshal(%q): %v", schedule.Canonical(), err)
+		}
+		var fromJSON wallcron.Schedule
+		if err = json.Unmarshal(data, &fromJSON); err != nil {
+			t.Fatalf("Unmarshal(%s): %v", data, err)
+		}
+		text, err := schedule.MarshalText()
+		if err != nil {
+			t.Fatalf("MarshalText(%q): %v", schedule.Canonical(), err)
+		}
+		var fromText wallcron.Schedule
+		if err = fromText.UnmarshalText(text); err != nil {
+			t.Fatalf("UnmarshalText(%q): %v", text, err)
+		}
+		for _, loaded := range []*wallcron.Schedule{&fromJSON, &fromText} {
+			if !schedule.Equal(loaded) || loaded.Expression() != schedule.Expression() || loaded.Timezone() != schedule.Timezone() {
+				t.Fatalf("serialization round trip changed schedule: %v vs %v", loaded, schedule)
+			}
 		}
 		if !schedule.Equal(schedule) { //nolint:gocritic // reflexivity property
 			t.Fatalf("Equal is not reflexive for %q", schedule.Canonical())
@@ -120,6 +143,94 @@ func FuzzParse(f *testing.F) {
 		if schedule.Equal(other) != (schedule.Canonical() == other.Canonical()) {
 			t.Fatalf("Equal and canonical-string equality disagree for %q and %q",
 				schedule.Canonical(), other.Canonical())
+		}
+	})
+}
+
+// FuzzUnmarshalSchedule properties: arbitrary bytes fed to
+// UnmarshalJSON and UnmarshalText never panic; a failure wraps
+// exactly one sentinel and leaves the receiver unchanged; a success
+// round-trips through both serialized forms to an Equal schedule.
+func FuzzUnmarshalSchedule(f *testing.F) {
+	seeds := []string{
+		`{"expression":"30 9 * * MON-FRI","timezone":"Asia/Kolkata"}`,
+		"30 9 * * MON-FRI @ Asia/Kolkata",
+		`{"expression":"@daily","timezone":" "}`,
+		"@daily @ ",
+		`{"expression":"@daily","expression":"@hourly","timezone":"UTC"}`,
+		"null",
+		"",
+		"@daily @ Mars/Olympus",
+		`{"expression":"60 * * * *","timezone":"UTC"} trailing`,
+		`{"expression":"@daily","timezone":"UTC"`,
+	}
+	for _, seed := range seeds {
+		f.Add([]byte(seed))
+	}
+	valid, err := wallcron.Parse("30 9 * * MON-FRI", "Asia/Kolkata")
+	if err != nil {
+		f.Fatalf("Parse seed schedule: %v", err)
+	}
+	sentinels := []error{
+		wallcron.ErrInvalidExpression,
+		wallcron.ErrInvalidTimezone,
+		wallcron.ErrTimezoneUnavailable,
+		wallcron.ErrNoOccurrence,
+		wallcron.ErrInvalidSchedule,
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		for _, tc := range []struct {
+			name string
+			load func(*wallcron.Schedule) error
+		}{
+			{"json", func(s *wallcron.Schedule) error { return s.UnmarshalJSON(data) }},
+			{"text", func(s *wallcron.Schedule) error { return s.UnmarshalText(data) }},
+		} {
+			loaded := *valid
+			err := tc.load(&loaded)
+			if err != nil {
+				wrapped := 0
+				for _, sentinel := range sentinels {
+					if errors.Is(err, sentinel) {
+						wrapped++
+					}
+				}
+				if wrapped != 1 {
+					t.Fatalf("%s load(%q) error = %v, wraps %d sentinels, want exactly one", tc.name, data, err, wrapped)
+				}
+				if loaded.Expression() != valid.Expression() || loaded.Timezone() != valid.Timezone() ||
+					loaded.String() != valid.String() || loaded.Canonical() != valid.Canonical() {
+					t.Fatalf("failed %s load(%q) changed receiver to %v, want %v", tc.name, data, &loaded, valid)
+				}
+				continue
+			}
+			// A JSON success must be structurally valid JSON, so
+			// lax acceptance (truncated, trailing) cannot pass.
+			if tc.name == "json" && !json.Valid(data) {
+				t.Fatalf("json load(%q) succeeded on invalid JSON", data)
+			}
+			// A success round-trips through both serialized forms.
+			encoded, err := json.Marshal(&loaded)
+			if err != nil {
+				t.Fatalf("Marshal loaded %v: %v", &loaded, err)
+			}
+			var fromJSON wallcron.Schedule
+			if err = json.Unmarshal(encoded, &fromJSON); err != nil {
+				t.Fatalf("Unmarshal(%s): %v", encoded, err)
+			}
+			text, err := loaded.MarshalText()
+			if err != nil {
+				t.Fatalf("MarshalText loaded %v: %v", &loaded, err)
+			}
+			var fromText wallcron.Schedule
+			if err = fromText.UnmarshalText(text); err != nil {
+				t.Fatalf("UnmarshalText(%q): %v", text, err)
+			}
+			for _, roundTrip := range []*wallcron.Schedule{&fromJSON, &fromText} {
+				if !loaded.Equal(roundTrip) || roundTrip.Expression() != loaded.Expression() || roundTrip.Timezone() != loaded.Timezone() {
+					t.Fatalf("loaded %v does not round-trip, want %v", &loaded, roundTrip)
+				}
+			}
 		}
 	})
 }

@@ -447,10 +447,31 @@ func TestTimezoneUnavailableSentinel(t *testing.T) {
 	if !errors.Is(err, ErrTimezoneUnavailable) {
 		t.Errorf("Parse with unavailable runtime data error = %v, want ErrTimezoneUnavailable", err)
 	}
-	for _, sentinel := range []error{ErrInvalidExpression, ErrInvalidTimezone, ErrNoOccurrence} {
+	for _, sentinel := range []error{ErrInvalidExpression, ErrInvalidTimezone, ErrNoOccurrence, ErrInvalidSchedule} {
 		if errors.Is(err, sentinel) {
 			t.Errorf("Parse unavailable error %v also wraps %v, want exactly one sentinel", err, sentinel)
 		}
+	}
+	// Loading goes through Parse, so it fails the same way and
+	// leaves the receiver unchanged.
+	var loaded Schedule
+	loadErr := loaded.UnmarshalJSON([]byte(`{"expression":"0 9 * * *","timezone":"America/New_York"}`))
+	if !errors.Is(loadErr, ErrTimezoneUnavailable) {
+		t.Errorf("UnmarshalJSON unavailable error = %v, want ErrTimezoneUnavailable", loadErr)
+	}
+	for _, sentinel := range []error{ErrInvalidExpression, ErrInvalidTimezone, ErrNoOccurrence, ErrInvalidSchedule} {
+		if errors.Is(loadErr, sentinel) {
+			t.Errorf("UnmarshalJSON unavailable error %v also wraps %v, want exactly one sentinel", loadErr, sentinel)
+		}
+	}
+	if loaded.location != nil {
+		t.Errorf("failed UnmarshalJSON changed zero receiver to %v", &loaded)
+	}
+	if err := loaded.UnmarshalText([]byte("0 9 * * * @ America/New_York")); !errors.Is(err, ErrTimezoneUnavailable) {
+		t.Errorf("UnmarshalText unavailable error = %v, want ErrTimezoneUnavailable", err)
+	}
+	if loaded.location != nil {
+		t.Errorf("failed UnmarshalText changed zero receiver to %v", &loaded)
 	}
 }
 

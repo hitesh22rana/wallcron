@@ -56,7 +56,8 @@ func (s *Schedule) NextN(after time.Time, n int) []time.Time {
 // within the horizon. Yielding the exact end needs no lookahead.
 // The sequence can be ranged over again; each range starts fresh
 // from start. A nil or zero receiver panics when
-// Between is called, like every method, not when iteration starts.
+// Between is called, like every method except the unmarshal
+// methods, not when iteration starts.
 func (s *Schedule) Between(start, end time.Time) iter.Seq[time.Time] {
 	s.mustValid()
 	return func(yield func(time.Time) bool) {

@@ -48,8 +48,9 @@ func TestScheduleAccessors(t *testing.T) {
 }
 
 // TestZeroAndNilSchedulePanic pins the invalid zero value: every method
-// panics on a nil or zero receiver. On a valid receiver, Equal(nil)
-// returns false, and a zero other panics.
+// panics on a nil or zero receiver, except the unmarshal methods,
+// which populate a zero receiver (pinned in serialize_test.go). On a
+// valid receiver, Equal(nil) returns false, and a zero other panics.
 func TestZeroAndNilSchedulePanic(t *testing.T) {
 	valid, err := wallcron.Parse("0 9 * * *", "UTC")
 	if err != nil {
@@ -66,18 +67,20 @@ func TestZeroAndNilSchedulePanic(t *testing.T) {
 	zero := &wallcron.Schedule{}
 	for _, schedule := range []*wallcron.Schedule{nilSchedule, zero} {
 		methods := map[string]func(){
-			"Next":       func() { _ = schedule.Next(after) },
-			"Prev":       func() { _ = schedule.Prev(after) },
-			"NextN":      func() { _ = schedule.NextN(after, 3) },
-			"Between":    func() { _ = schedule.Between(after, after.Add(time.Hour)) },
-			"Matches":    func() { _ = schedule.Matches(after) },
-			"ValidateAt": func() { _ = schedule.ValidateAt(after) }, //nolint:errcheck // panic expected before any error return
-			"Expression": func() { _ = schedule.Expression() },
-			"Timezone":   func() { _ = schedule.Timezone() },
-			"Location":   func() { _ = schedule.Location() },
-			"String":     func() { _ = schedule.String() },
-			"Canonical":  func() { _ = schedule.Canonical() },
-			"Equal":      func() { _ = schedule.Equal(valid) },
+			"Next":        func() { _ = schedule.Next(after) },
+			"Prev":        func() { _ = schedule.Prev(after) },
+			"NextN":       func() { _ = schedule.NextN(after, 3) },
+			"Between":     func() { _ = schedule.Between(after, after.Add(time.Hour)) },
+			"Matches":     func() { _ = schedule.Matches(after) },
+			"ValidateAt":  func() { _ = schedule.ValidateAt(after) }, //nolint:errcheck // panic expected before any error return
+			"Expression":  func() { _ = schedule.Expression() },
+			"Timezone":    func() { _ = schedule.Timezone() },
+			"Location":    func() { _ = schedule.Location() },
+			"String":      func() { _ = schedule.String() },
+			"Canonical":   func() { _ = schedule.Canonical() },
+			"Equal":       func() { _ = schedule.Equal(valid) },
+			"MarshalJSON": func() { _, _ = schedule.MarshalJSON() }, //nolint:errcheck // panic expected before any error return
+			"MarshalText": func() { _, _ = schedule.MarshalText() }, //nolint:errcheck // panic expected before any error return
 		}
 		for name, call := range methods {
 			func() {
@@ -363,8 +366,8 @@ func TestValidateAtAnchored(t *testing.T) {
 	}
 }
 
-// TestScheduleConcurrentUse: a Schedule is immutable and safe for
-// concurrent use; run under -race in CI.
+// TestScheduleConcurrentUse: a Schedule is immutable after
+// construction and safe for concurrent use; run under -race in CI.
 func TestScheduleConcurrentUse(t *testing.T) {
 	schedule, err := wallcron.Parse("*/5 1 * * *", "America/New_York")
 	if err != nil {
