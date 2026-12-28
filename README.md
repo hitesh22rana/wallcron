@@ -224,7 +224,8 @@ descriptor's minute. The seconds field takes the same lists, ranges
 and steps as the minute field, its star bit joins the fold rule, and
 occurrences, `Matches`, iteration and the horizon work at second
 precision. Dense every-second iteration starts each search near its
-anchor instead of rescanning the date, including across a fold.
+anchor instead of rescanning the date, including across a fold and
+a gap, even when the schedule never fires in the skipped hour.
 
 Rejected deliberately: `@every`, `TZ=`/`CRON_TZ=`
 prefixes, `?`/`L`/`W`/`#`, signed numbers, empty list items, reversed

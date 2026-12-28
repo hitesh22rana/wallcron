@@ -34,8 +34,10 @@ with code, fixtures and corpus:
   serialization (`"seconds":true` / ` seconds=true`, explicit false
   loads as five-field); an unmarked six-field expression is rejected
   on load. Dense every-second search starts near the anchor per
-  source interval, including across folds; do not regress it to a
-  whole-date scan.
+  source interval, including across folds and gaps: a source whose
+  interval holds no combination (a gap-shift source over an hour
+  the schedule never fires in) is dead and must not pull the scan
+  bound back. Do not regress it to a whole-date or gap-window scan.
 - `Fields()` is a snapshot: sorted canonical value sets (day-of-week
   7 as 0, descriptors expanded), `Seconds` nil without the opt-in,
   semantic star bits only (second/minute/hour/day fields; no month
