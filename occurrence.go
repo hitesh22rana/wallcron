@@ -80,9 +80,8 @@ func (s *Schedule) nextWithin(after time.Time, horizon int) time.Time {
 	// date one Gregorian cycle later.
 	monthMask := s.fields[monthField].mask
 	var best time.Time
-	found := false
 	for offset <= horizon {
-		if found && !time.Date(year, month, day, 0, 0, 0, 0, time.UTC).Add(-24*time.Hour).Before(best) {
+		if !best.IsZero() && !time.Date(year, month, day, 0, 0, 0, 0, time.UTC).Add(-24*time.Hour).Before(best) {
 			// Every candidate on this and later wall dates is at
 			// or after best (see the bound above), so best is the
 			// earliest occurrence. Adjacent dates that overlap
@@ -94,8 +93,8 @@ func (s *Schedule) nextWithin(after time.Time, horizon int) time.Time {
 		if monthMask&(1<<uint(month)) == 0 {
 			step = lastDay - day + 1
 		} else if s.matchesDay(day, weekday) {
-			if instant, ok := s.nextOnDay(year, month, day, after); ok && (!found || instant.Before(best)) {
-				best, found = instant, true
+			if instant := s.nextOnDay(year, month, day, after); !instant.IsZero() && (best.IsZero() || instant.Before(best)) {
+				best = instant
 			}
 		}
 		offset += step
@@ -162,17 +161,16 @@ func (s *Schedule) prevWithin(before time.Time, horizon int) time.Time {
 	offset := 1
 	monthMask := s.fields[monthField].mask
 	var best time.Time
-	found := false
 	for offset >= -horizon {
-		if found && prevDateExhausted(time.Date(year, month, day, 0, 0, 0, 0, time.UTC), best) {
+		if !best.IsZero() && prevDateExhausted(time.Date(year, month, day, 0, 0, 0, 0, time.UTC), best) {
 			return best
 		}
 		step := 1
 		if monthMask&(1<<uint(month)) == 0 {
 			step = day
 		} else if s.matchesDay(day, weekday) {
-			if instant, ok := s.prevOnDay(year, month, day, before); ok && (!found || instant.After(best)) {
-				best, found = instant, true
+			if instant := s.prevOnDay(year, month, day, before); !instant.IsZero() && (best.IsZero() || instant.After(best)) {
+				best = instant
 			}
 		}
 		offset -= step
@@ -210,16 +208,15 @@ func prevDateExhausted(dayStart, best time.Time) bool {
 // fold rules as nextOnDay. On a single-segment date candidates ascend
 // with wall time, so scanning combinations in reverse finds the latest
 // first, and a date lying wholly at or after before needs no scan.
-func (s *Schedule) prevOnDay(year int, month time.Month, day int, before time.Time) (time.Time, bool) {
+func (s *Schedule) prevOnDay(year int, month time.Month, day int, before time.Time) time.Time {
 	dayStart := time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
 	segments := dayOffsetSegments(dayStart, s.location)
 	if len(segments) == 1 &&
 		!dayStart.Add(-time.Duration(segments[0].offset)*time.Second).Before(before) {
-		return time.Time{}, false
+		return time.Time{}
 	}
 	bothFolds := s.bothFolds()
 	var best time.Time
-	found := false
 	hours := s.fields[hourField].values
 	minutes := s.fields[minuteField].values
 	for hi := len(hours) - 1; hi >= 0; hi-- {
@@ -230,10 +227,10 @@ func (s *Schedule) prevOnDay(year int, month time.Month, day int, before time.Ti
 				if !ok {
 					continue
 				}
-				if isPrevCandidate(candidate, before, best, found) {
-					best, found = candidate, true
+				if isPrevCandidate(candidate, before, best) {
+					best = candidate
 					if len(segments) == 1 {
-						return best.UTC(), true
+						return best.UTC()
 					}
 				}
 				if !bothFolds {
@@ -242,14 +239,14 @@ func (s *Schedule) prevOnDay(year int, month time.Month, day int, before time.Ti
 			}
 		}
 	}
-	return best.UTC(), found
+	return best.UTC()
 }
 
 // isPrevCandidate reports whether candidate is a supported occurrence
 // strictly before before that beats the best found so far. The zero
 // instant is the absence sentinel, never an occurrence.
-func isPrevCandidate(candidate, before, best time.Time, found bool) bool {
-	return !candidate.IsZero() && candidate.Before(before) && (!found || candidate.After(best))
+func isPrevCandidate(candidate, before, best time.Time) bool {
+	return !candidate.IsZero() && candidate.Before(before) && (best.IsZero() || candidate.After(best))
 }
 
 // matchesDay reports whether a day-of-month/weekday pair in a selected
@@ -299,16 +296,15 @@ func isLeapYear(year int) bool {
 // ascend with wall time, so the first candidate past after is the earliest,
 // and a date lying wholly at or before after (the previous date a
 // both-folds search examines) needs no scan at all.
-func (s *Schedule) nextOnDay(year int, month time.Month, day int, after time.Time) (time.Time, bool) {
+func (s *Schedule) nextOnDay(year int, month time.Month, day int, after time.Time) time.Time {
 	dayStart := time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
 	segments := dayOffsetSegments(dayStart, s.location)
 	if len(segments) == 1 &&
 		!dayStart.Add(24*time.Hour-time.Duration(segments[0].offset)*time.Second).After(after) {
-		return time.Time{}, false
+		return time.Time{}
 	}
 	bothFolds := s.bothFolds()
 	var best time.Time
-	found := false
 	for _, hour := range s.fields[hourField].values {
 		for _, minute := range s.fields[minuteField].values {
 			wall := dayStart.Add(time.Duration(hour)*time.Hour + time.Duration(minute)*time.Minute)
@@ -317,10 +313,10 @@ func (s *Schedule) nextOnDay(year int, month time.Month, day int, after time.Tim
 				if !ok {
 					continue
 				}
-				if isOccurrenceCandidate(candidate, after, best, found) {
-					best, found = candidate, true
+				if isOccurrenceCandidate(candidate, after, best) {
+					best = candidate
 					if len(segments) == 1 {
-						return best.UTC(), true
+						return best.UTC()
 					}
 				}
 				if !bothFolds {
@@ -329,15 +325,15 @@ func (s *Schedule) nextOnDay(year int, month time.Month, day int, after time.Tim
 			}
 		}
 	}
-	return best.UTC(), found
+	return best.UTC()
 }
 
 // isOccurrenceCandidate reports whether candidate is a supported
 // occurrence strictly after after that beats the best found so far.
 // The zero instant is the absence sentinel, never an occurrence, even
 // for anchors before it.
-func isOccurrenceCandidate(candidate, after, best time.Time, found bool) bool {
-	return !candidate.IsZero() && candidate.After(after) && (!found || candidate.Before(best))
+func isOccurrenceCandidate(candidate, after, best time.Time) bool {
+	return !candidate.IsZero() && candidate.After(after) && (best.IsZero() || candidate.Before(best))
 }
 
 // offsetSegment is a span of instants over which a location's UTC
