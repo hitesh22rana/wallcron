@@ -85,31 +85,79 @@
 // documented semantics keep their meaning, serialized forms
 // conforming to the documented format keep loading with the same
 // meaning where the runtime can load the timezone, and Canonical
-// keeps returning the same wc1 identity for the same schedule:
-// timezone catalog updates only add names and aliases, and a
-// normalization change is wc2 in a new major module version, never a
-// silent wc1 change. Minor releases may add exported API other than
-// methods that would change interface satisfaction in encoding or
-// formatting paths, opt-in Options fields whose zero value preserves
-// current behavior, and new Fields snapshot fields, with no
-// unexported fields added to either (construct both with field
-// names, not positionally; Options stays comparable),
-// appended policy constants keeping existing values and serialized
-// names, sentinel errors for new failure modes, grammar extensions
-// where rejection is not promised and that do not change canonical
-// forms or sentinel classification of input that stays rejected,
-// catalog additions in minor releases, new data/timezones.json
-// fields, and opt-in behavior with new optional serialized fields that
-// older readers reject rather than guess at. Errors keep wrapping the
-// same sentinel, exactly one per error; match them with errors.Is,
-// since message text is not API. The Go 1.23 floor holds and the
-// module stays dependency-free for the whole v1 line. Runtime
-// timezone rules are not pinned: occurrence instants and timezone
-// availability follow the runtime timezone database. Bug fixes that
-// bring behavior back in line with the documented contract
+// keeps returning the exact same wc1 string for every schedule an
+// earlier v1 release accepted. A minor release may add wc1 parts or
+// tokens only for schedules using new opt-in behavior, a new policy
+// value or an extended grammar; renormalizing existing schedules is
+// wc2 in a new major module version, never a silent wc1 change.
+// Canonical strings are opaque: compare or hash them whole, never
+// parse or shape-validate them. Timezone catalog updates only add
+// names and aliases, in minor releases, and that only-add rule takes
+// precedence over correcting catalog data: an add-only correction is
+// minor, a correction that would remove a name or change a
+// resolution is held for a major version, and a new IANA name that
+// cannot be added within v1 is omitted with the omission recorded in
+// the catalog deviation suffix and the changelog, or held for a
+// major version. Stored schedules keep their identifier and identity
+// across catalog updates only while the runtime can load the zone.
+//
+// Minor releases may add exported API other than: exported fields on
+// Schedule, new mutable exported variables other than sentinel
+// errors, and methods on an existing type, where not already
+// present, in the encoding, formatting or logging families (String,
+// Format, GoString, Error, any Marshal* or Unmarshal*, LogValue for
+// log/slog.LogValuer, Value or Scan for database/sql/driver.Valuer
+// and sql.Scanner, or IsZero for omitzero). Removing, renaming or
+// retyping an exported struct field, changing a type's underlying
+// type, changing a constant between typed and untyped, or changing
+// a method receiver between value and pointer is a major version.
+// Relying on a type not satisfying some other optional interface is
+// not promised. New Options and Fields fields are only appended,
+// existing fields keep order, type and tags, and no unexported
+// fields are added to either; construct both with field names, not
+// positionally. Struct evolution is source-compatible only:
+// reflect.DeepEqual, reflection, fmt output and direct encoding of
+// Options or Fields are not promised, and the stored
+// Expression/Timezone/Options triple means Go values reparsed with
+// ParseWithOptions, not a JSON encoding of Options. A new Options
+// field is opt-in with a zero value that preserves current behavior
+// and Options stays comparable; a new Fields field may be non-zero
+// for existing schedules. Appended policy constants keep existing
+// values and serialized names, and sentinel errors appear only for
+// new failure modes.
+//
+// Every rejection documented here or in the README is promised in
+// the context stated. A grammar extension means the expression
+// grammar only, not a loosening of serialized-form strictness. A
+// minor release may accept a documented rejection, deliberate or
+// otherwise, only behind a new opt-in while every context that
+// rejects it today still rejects it, the serialized form
+// distinguishes it with a field and text suffix omitted at the
+// default so older readers reject it, canonical identity
+// distinguishes schedules using it apart from the documented
+// equivalence collapses, and it round-trips through serialization
+// and String; the seconds field is the precedent. Accepting it by
+// default is a major version. New data/timezones.json fields may be
+// added in a minor release and consumer decoders must ignore unknown
+// fields; manifest array order and profile format are not promised
+// beyond field meaning. Errors keep wrapping the same sentinel,
+// exactly one per error; match them with errors.Is, since message
+// text is not API. The Go 1.23 floor is not raised at all within v1,
+// including a patch-level go directive or a toolchain directive
+// above 1.23.0, and go.mod stays dependency-free with no require or
+// tool directives; Makefile-pinned tools and the archive script's
+// golang.org/x/mod use live outside go.mod and may change in any
+// release. Runtime timezone rules are not pinned: occurrence
+// instants and timezone availability follow the runtime timezone
+// database, and darwin and wasm are best-effort only as to CI
+// coverage and timezone loading, neither guaranteed there. Bug fixes
+// that bring behavior back in line with the documented contract
 // (including correcting a wc1 identity, without minting wc2), and
 // security fixes that must narrow accepted input, may ship in a
-// patch release even where the wrong result was observable.
+// patch release with the same scope across accepted input, stored
+// forms, identity and sentinel classification, called out in the
+// changelog, even where the wrong result was observable; neither
+// overrides the catalog only-add rule for a data correction.
 package wallcron
 
 import (

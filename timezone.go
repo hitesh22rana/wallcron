@@ -9,9 +9,11 @@ import (
 
 // TimezoneCatalogVersion returns the version of the built-in timezone
 // catalog: the IANA release it was generated from, for example
-// "2026f", plus a deviation suffix when recorded overrides preserve
-// names or resolutions that release removed or changed. Treat it as
-// an opaque identifier, not a parseable IANA release name. It versions
+// "2026f", plus a deviation suffix when the catalog deviates from
+// that release to preserve names or resolutions it removed or
+// changed, or to omit a new name that cannot be added within v1.
+// Treat it as an opaque identifier, not a parseable IANA release
+// name. It versions
 // the catalog names and aliases (the identifiers this package accepts
 // and the canonical identity each resolves to), not the runtime
 // transition rules, which come from the runtime timezone database and
@@ -20,8 +22,15 @@ import (
 // runtime transition rules. Within v1 a catalog update only adds names
 // and aliases, in a minor release: it never removes an accepted name or
 // changes which canonical name it resolves to, so it never changes an
-// existing schedule's identity, and the version string changes only
-// when catalog content changes. A runtime rules update can change
+// existing schedule's identity for as long as the runtime can load
+// the zone, and the version string changes only when catalog content
+// changes. That only-add rule takes precedence over correcting
+// catalog data: an add-only correction is a minor update, not a
+// patch, and a correction that would remove a name or change a
+// resolution is held for a major version; a new IANA name that
+// cannot be added within v1 is omitted with the omission recorded in
+// the deviation suffix and the changelog, or held for a major
+// version. A runtime rules update can change
 // occurrences and timezone availability without changing any identifier
 // or canonical string.
 func TimezoneCatalogVersion() string {

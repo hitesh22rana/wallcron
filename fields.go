@@ -18,8 +18,14 @@ import "slices"
 // value set and is not exposed; Expression preserves the original
 // spelling when that matters. Fields is a snapshot, not a storage
 // form: store the marshaled form, or Expression, Timezone and
-// Options. Minor releases may add fields, so construct expected
-// Fields values with field names, not positionally.
+// Options as Go values reparsed with ParseWithOptions, not a direct
+// encoding of Options or Fields. Minor releases may append fields,
+// existing fields keep their order, type and tags, and no
+// unexported fields are added, so construct expected Fields values
+// with field names, not positionally. A new field may be non-zero
+// for schedules that already exist, and struct evolution is
+// source-compatible only: reflect.DeepEqual, reflection, fmt output
+// and direct encoding of a Fields value are not promised.
 type Fields struct {
 	Seconds     []int
 	Minutes     []int
