@@ -40,6 +40,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/hitesh22rana/wallcron/internal/strictjson"
 )
 
 var profileFiles = []string{
@@ -97,8 +99,8 @@ func run(check, tablesOnly bool, args []string) error {
 		if err != nil {
 			return err
 		}
-		var m manifest
-		if err := json.Unmarshal(contents, &m); err != nil {
+		m, err := parseManifest(contents)
+		if err != nil {
 			return fmt.Errorf("parse %s: %w", manifestPath, err)
 		}
 		outputs = map[string][]byte{tablesPath: renderTables(&m)}
@@ -149,6 +151,15 @@ func run(check, tablesOnly bool, args []string) error {
 		fmt.Println("wrote", path)
 	}
 	return nil
+}
+
+// parseManifest decodes the committed manifest strictly: unknown,
+// duplicate and case-variant fields and trailing data are errors, so
+// tables-only regeneration cannot silently ignore a manifest field.
+func parseManifest(contents []byte) (manifest, error) {
+	var m manifest
+	err := strictjson.Decode(contents, &m)
+	return m, err
 }
 
 // repoRoot finds the module root by walking up from the working

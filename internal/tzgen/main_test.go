@@ -107,3 +107,30 @@ func TestGenerateRejects(t *testing.T) {
 		t.Errorf("generate(empty dir) succeeded, want error")
 	}
 }
+
+func TestParseManifestStrictDecoding(t *testing.T) {
+	valid := `{"version":"2099a","profile":{"source":"s","files":[],"excludedFiles":[],"zic":"z","notes":"n"},"canonical":["UTC"],"aliases":[]}`
+	m, err := parseManifest([]byte(valid))
+	if err != nil {
+		t.Fatalf("parseManifest(valid): %v", err)
+	}
+	if m.Version != "2099a" || len(m.Canonical) != 1 || m.Profile.Source != "s" || m.Profile.Zic != "z" {
+		t.Errorf("parseManifest(valid) = %+v, want version 2099a, one canonical zone, profile intact", m)
+	}
+	for name, contents := range map[string]string{
+		"unknown field":       `{"version":"2099a","status":"deferred"}`,
+		"unknown profile":     `{"profile":{"status":"deferred"}}`,
+		"duplicate field":     `{"version":"2099a","version":"2099a"}`,
+		"case-variant field":  `{"Version":"2099a"}`,
+		"case-variant nested": `{"profile":{"Source":"s"}}`,
+		"trailing brace":      `{"version":"2099a"}}`,
+		"trailing value":      `{"version":"2099a"} {"version":"2099a"}`,
+		"alias pair short":    `{"aliases":[["A"]]}`,
+		"alias pair long":     `{"aliases":[["A","B","C"]]}`,
+		"top-level null":      `null`,
+	} {
+		if _, err := parseManifest([]byte(contents)); err == nil {
+			t.Errorf("parseManifest with %s succeeded, want error", name)
+		}
+	}
+}

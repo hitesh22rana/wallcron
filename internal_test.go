@@ -1,12 +1,13 @@
 package wallcron
 
 import (
-	"encoding/json"
 	"errors"
 	"os"
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/hitesh22rana/wallcron/internal/strictjson"
 )
 
 // TestHorizonDaysIsFullGregorianCycle guards the search window
@@ -215,9 +216,28 @@ func TestTimezoneIndexCollisionDetection(t *testing.T) {
 }
 
 type timezoneManifest struct {
-	Version   string      `json:"version"`
-	Canonical []string    `json:"canonical"`
-	Aliases   [][2]string `json:"aliases"`
+	Version   string          `json:"version"`
+	Profile   timezoneProfile `json:"profile"`
+	Canonical []string        `json:"canonical"`
+	Aliases   [][2]string     `json:"aliases"`
+}
+
+type timezoneProfile struct {
+	Source        string   `json:"source"`
+	Files         []string `json:"files"`
+	ExcludedFiles []string `json:"excludedFiles"`
+	Zic           string   `json:"zic"`
+	Notes         string   `json:"notes"`
+}
+
+// decodeTimezoneManifest decodes the manifest strictly, like the
+// fixtures: unknown, duplicate and case-variant fields and trailing
+// data are errors, so a regenerated manifest cannot silently gain a
+// field this harness ignores.
+func decodeTimezoneManifest(contents []byte) (timezoneManifest, error) {
+	var manifest timezoneManifest
+	err := strictjson.Decode(contents, &manifest)
+	return manifest, err
 }
 
 func loadTimezoneManifest(t *testing.T) timezoneManifest {
@@ -226,11 +246,31 @@ func loadTimezoneManifest(t *testing.T) timezoneManifest {
 	if err != nil {
 		t.Fatalf("read timezone manifest: %v", err)
 	}
-	var manifest timezoneManifest
-	if err := json.Unmarshal(contents, &manifest); err != nil {
+	manifest, err := decodeTimezoneManifest(contents)
+	if err != nil {
 		t.Fatalf("parse timezone manifest: %v", err)
 	}
 	return manifest
+}
+
+// TestTimezoneManifestStrictDecoding pins the manifest strictness.
+func TestTimezoneManifestStrictDecoding(t *testing.T) {
+	for name, contents := range map[string]string{
+		"unknown field":       `{"version":"2026f","status":"deferred"}`,
+		"unknown profile":     `{"profile":{"status":"deferred"}}`,
+		"duplicate field":     `{"version":"2026f","version":"2026f"}`,
+		"case-variant field":  `{"Version":"2026f"}`,
+		"case-variant nested": `{"profile":{"Source":"x"}}`,
+		"trailing bracket":    `{"version":"2026f"}]`,
+		"trailing value":      `{"version":"2026f"} {"version":"2026f"}`,
+		"alias pair short":    `{"aliases":[["A"]]}`,
+		"alias pair long":     `{"aliases":[["A","B","C"]]}`,
+		"top-level null":      `null`,
+	} {
+		if _, err := decodeTimezoneManifest([]byte(contents)); err == nil {
+			t.Errorf("decodeTimezoneManifest with %s succeeded, want error", name)
+		}
+	}
 }
 
 // TestTimezoneTablesMatchManifest pins the generated tables and the
@@ -243,6 +283,15 @@ func TestTimezoneTablesMatchManifest(t *testing.T) {
 	manifest := loadTimezoneManifest(t)
 	if manifest.Version != timezoneCatalogVersion {
 		t.Errorf("manifest version %q, catalog version %q", manifest.Version, timezoneCatalogVersion)
+	}
+	wantProfileFiles := []string{
+		"africa", "antarctica", "asia", "australasia", "europe",
+		"northamerica", "southamerica", "etcetera", "backward", "factory",
+	}
+	if !slices.Equal(manifest.Profile.Files, wantProfileFiles) ||
+		!slices.Equal(manifest.Profile.ExcludedFiles, []string{"backzone"}) ||
+		manifest.Profile.Source == "" || manifest.Profile.Zic == "" || manifest.Profile.Notes == "" {
+		t.Errorf("manifest profile = %+v, want backward included, backzone excluded, provenance recorded", manifest.Profile)
 	}
 	if len(manifest.Canonical) != 343 {
 		t.Errorf("manifest has %d canonical zones, want 343 (tzdata %s, catalog profile)",
