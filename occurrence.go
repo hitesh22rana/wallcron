@@ -256,35 +256,34 @@ func (s *Schedule) prevOnDay(year int, month time.Month, day int, before time.Ti
 			break
 		}
 	}
-	if best.IsZero() {
-		return best.UTC()
-	}
-	// The first candidate found scanning wall order downward need not
-	// be the latest: a fold's later wall times can produce earlier
-	// instants. But a combination that beats best must produce a
-	// candidate in (best, before), so per source its wall time lies
-	// in the interval between best and before read at that source's
-	// offset, intersected with the source's wall interval. Checking
-	// only those intervals keeps a dense seconds schedule from
-	// rescanning the fold on every step.
-	for _, source := range sources {
-		lo := best.Add(time.Duration(source.offset) * time.Second)
-		hi := before.UTC().Add(time.Duration(source.offset) * time.Second)
-		if lo.Before(source.start.Add(-time.Second)) {
-			lo = source.start.Add(-time.Second)
-		}
-		if hi.After(source.end) {
-			hi = source.end
-		}
-		start := s.firstComboAfterDay(dayStart, lo)
-		for index := s.lastComboBeforeDay(dayStart, hi); index >= start; index-- {
-			wall := dayStart.Add(time.Duration(s.comboSecondOfDay(index)) * time.Second)
-			if !wall.Add(-time.Duration(source.offset) * time.Second).After(best) {
-				// Earlier walls from this source cannot beat best;
-				// other sources have their own loops.
-				break
+	if !best.IsZero() {
+		// The first candidate found scanning wall order downward need not
+		// be the latest: a fold's later wall times can produce earlier
+		// instants. But a combination that beats best must produce a
+		// candidate in (best, before), so per source its wall time lies
+		// in the interval between best and before read at that source's
+		// offset, intersected with the source's wall interval. Checking
+		// only those intervals keeps a dense seconds schedule from
+		// rescanning the fold on every step.
+		for _, source := range sources {
+			lo := best.Add(time.Duration(source.offset) * time.Second)
+			hi := before.UTC().Add(time.Duration(source.offset) * time.Second)
+			if lo.Before(source.start.Add(-time.Second)) {
+				lo = source.start.Add(-time.Second)
 			}
-			best = s.prevCandidateOnWall(wall, segments, before, best)
+			if hi.After(source.end) {
+				hi = source.end
+			}
+			start := s.firstComboAfterDay(dayStart, lo)
+			for index := s.lastComboBeforeDay(dayStart, hi); index >= start; index-- {
+				wall := dayStart.Add(time.Duration(s.comboSecondOfDay(index)) * time.Second)
+				if !wall.Add(-time.Duration(source.offset) * time.Second).After(best) {
+					// Earlier walls from this source cannot beat best;
+					// other sources have their own loops.
+					break
+				}
+				best = s.prevCandidateOnWall(wall, segments, before, best)
+			}
 		}
 	}
 	return best.UTC()
@@ -379,35 +378,34 @@ func (s *Schedule) nextOnDay(year int, month time.Month, day int, after time.Tim
 			break
 		}
 	}
-	if best.IsZero() {
-		return best.UTC()
-	}
-	// The first candidate found scanning wall order need not be the
-	// earliest: a fold's later wall times can produce earlier
-	// instants. But a combination that beats best must produce a
-	// candidate in (after, best), so per source its wall time lies
-	// in the interval between after and best read at that source's
-	// offset, intersected with the source's wall interval. Checking
-	// only those intervals keeps a dense seconds schedule from
-	// rescanning the fold on every step.
-	for _, source := range sources {
-		lo := after.UTC().Add(time.Duration(source.offset) * time.Second)
-		hi := best.Add(time.Duration(source.offset) * time.Second)
-		if lo.Before(source.start.Add(-time.Second)) {
-			lo = source.start.Add(-time.Second)
-		}
-		if hi.After(source.end) {
-			hi = source.end
-		}
-		end := s.lastComboBeforeDay(dayStart, hi)
-		for index := s.firstComboAfterDay(dayStart, lo); index <= end; index++ {
-			wall := dayStart.Add(time.Duration(s.comboSecondOfDay(index)) * time.Second)
-			if !wall.Add(-time.Duration(source.offset) * time.Second).Before(best) {
-				// Later walls from this source cannot beat best;
-				// other sources have their own loops.
-				break
+	if !best.IsZero() {
+		// The first candidate found scanning wall order need not be the
+		// earliest: a fold's later wall times can produce earlier
+		// instants. But a combination that beats best must produce a
+		// candidate in (after, best), so per source its wall time lies
+		// in the interval between after and best read at that source's
+		// offset, intersected with the source's wall interval. Checking
+		// only those intervals keeps a dense seconds schedule from
+		// rescanning the fold on every step.
+		for _, source := range sources {
+			lo := after.UTC().Add(time.Duration(source.offset) * time.Second)
+			hi := best.Add(time.Duration(source.offset) * time.Second)
+			if lo.Before(source.start.Add(-time.Second)) {
+				lo = source.start.Add(-time.Second)
 			}
-			best = s.nextCandidateOnWall(wall, segments, after, best)
+			if hi.After(source.end) {
+				hi = source.end
+			}
+			end := s.lastComboBeforeDay(dayStart, hi)
+			for index := s.firstComboAfterDay(dayStart, lo); index <= end; index++ {
+				wall := dayStart.Add(time.Duration(s.comboSecondOfDay(index)) * time.Second)
+				if !wall.Add(-time.Duration(source.offset) * time.Second).Before(best) {
+					// Later walls from this source cannot beat best;
+					// other sources have their own loops.
+					break
+				}
+				best = s.nextCandidateOnWall(wall, segments, after, best)
+			}
 		}
 	}
 	return best.UTC()
@@ -596,16 +594,18 @@ func (s *Schedule) lastComboBeforeDay(dayStart, bound time.Time) int {
 // nextWallBound returns a wall time (UTC container) such that no
 // combination at or before it can produce a candidate strictly after
 // after, and combinations after it might. Each source contributes
-// candidates from wall times in its wall interval read at its
-// offset; the bound is the earliest threshold across the sources
-// that are live on the scanned date. A source whose interval does
-// not intersect the date, or whose latest wall time on the date
-// cannot follow after, is dead and contributes nothing: on a fully
-// skipped day every source is dead, and the bound is the date's end,
-// so the date is not scanned at all. The per-source thresholds are
-// what keep the scan start tight on a fold date, where the smallest
-// offset alone would start it a fold-length before the anchor's wall
-// time.
+// candidates from combinations in its wall interval read at its
+// offset, so a source is live only when it holds a combination after
+// after read at that offset, and it contributes that combination's
+// wall time less a second. Deriving the bound from the combinations
+// themselves, not the raw interval thresholds, keeps a source with
+// no combinations in its interval from pulling the scan back: a
+// gap-shift source over an hour the schedule never fires in is dead,
+// however live its interval looks. On a fully skipped day every
+// source is dead, and the bound is the date's end, so the date is
+// not scanned at all. The per-source bounds are what keep the scan
+// start tight on a fold date, where the smallest offset alone would
+// start it a fold-length before the anchor's wall time.
 func (s *Schedule) nextWallBound(sources []wallSource, dayStart, after time.Time) time.Time {
 	bound := dayStart.Add(24 * time.Hour)
 	found := false
@@ -615,20 +615,24 @@ func (s *Schedule) nextWallBound(sources []wallSource, dayStart, after time.Time
 		if !intervalStart.Before(intervalEnd) {
 			continue
 		}
-		// The latest wall time of the interval must follow after
-		// read at the source offset for the source to be live.
-		if !intervalEnd.Add(-time.Second).After(after.UTC().Add(time.Duration(source.offset) * time.Second)) {
+		// The earliest combination that can follow after through
+		// this source lies past both after read at the source
+		// offset and the interval start.
+		lower := maxTime(after.UTC().Add(time.Duration(source.offset)*time.Second),
+			intervalStart.Add(-time.Second))
+		if !lower.Before(intervalEnd) {
 			continue
 		}
-		threshold := after.UTC().Add(time.Duration(source.offset) * time.Second)
-		// Floor to a whole second: combinations are whole seconds,
-		// and one at the floored second cannot follow after.
-		threshold = threshold.Truncate(time.Second)
-		if wallStart := intervalStart.Add(-time.Second); wallStart.After(threshold) {
-			threshold = wallStart
+		index := s.firstComboAfterDay(dayStart, lower)
+		if index >= s.comboCount() {
+			continue
 		}
-		if !found || threshold.Before(bound) {
-			bound = threshold
+		wall := dayStart.Add(time.Duration(s.comboSecondOfDay(index)) * time.Second)
+		if !wall.Before(intervalEnd) {
+			continue
+		}
+		if candidate := wall.Add(-time.Second); !found || candidate.Before(bound) {
+			bound = candidate
 			found = true
 		}
 	}
@@ -637,7 +641,9 @@ func (s *Schedule) nextWallBound(sources []wallSource, dayStart, after time.Time
 
 // prevWallBound mirrors nextWallBound: no combination at or after
 // the returned wall time can produce a candidate strictly before
-// before, and a date with no live source bounds at its start.
+// before, a source with no combination in its interval before
+// before read at its offset is dead, and a date with no live source
+// bounds at its start.
 func (s *Schedule) prevWallBound(sources []wallSource, dayStart, before time.Time) time.Time {
 	bound := dayStart
 	found := false
@@ -647,20 +653,18 @@ func (s *Schedule) prevWallBound(sources []wallSource, dayStart, before time.Tim
 		if !intervalStart.Before(intervalEnd) {
 			continue
 		}
-		if !intervalStart.Before(before.UTC().Add(time.Duration(source.offset) * time.Second)) {
+		upper := minTime(before.UTC().Add(time.Duration(source.offset)*time.Second),
+			intervalEnd)
+		index := s.lastComboBeforeDay(dayStart, upper)
+		if index < 0 {
 			continue
 		}
-		threshold := before.UTC().Add(time.Duration(source.offset) * time.Second)
-		if threshold.Nanosecond() != 0 {
-			// A combination at the floored second still precedes
-			// a fractional bound.
-			threshold = threshold.Truncate(time.Second).Add(time.Second)
+		wall := dayStart.Add(time.Duration(s.comboSecondOfDay(index)) * time.Second)
+		if wall.Before(intervalStart) {
+			continue
 		}
-		if intervalEnd.Before(threshold) {
-			threshold = intervalEnd
-		}
-		if !found || threshold.After(bound) {
-			bound = threshold
+		if candidate := wall.Add(time.Second); !found || candidate.After(bound) {
+			bound = candidate
 			found = true
 		}
 	}

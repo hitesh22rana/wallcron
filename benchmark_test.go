@@ -230,19 +230,24 @@ func BenchmarkIterationDenseSeconds(b *testing.B) {
 	start := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 	const occurrences = 10000
 	for _, tc := range []struct {
-		name     string
-		timezone string
-		after    time.Time
-		options  wallcron.Options
+		name       string
+		expression string
+		timezone   string
+		after      time.Time
+		options    wallcron.Options
 	}{
-		{"plain UTC", "UTC", start, wallcron.Options{Seconds: true}},
-		{"fold America/New_York", "America/New_York", time.Date(2026, 11, 1, 5, 0, 0, 0, time.UTC), wallcron.Options{Seconds: true}},
-		{"fold-first America/New_York", "America/New_York", time.Date(2026, 11, 1, 5, 0, 0, 0, time.UTC), wallcron.Options{Seconds: true, Fold: wallcron.FoldFirst}},
-		{"gap America/New_York", "America/New_York", time.Date(2026, 3, 8, 7, 0, 0, 0, time.UTC), wallcron.Options{Seconds: true}},
-		{"skipped day Pacific/Apia", "Pacific/Apia", time.Date(2011, 12, 30, 8, 0, 0, 0, time.UTC), wallcron.Options{Seconds: true}},
+		{"plain UTC", "* * * * * *", "UTC", start, wallcron.Options{Seconds: true}},
+		{"fold America/New_York", "* * * * * *", "America/New_York", time.Date(2026, 11, 1, 5, 0, 0, 0, time.UTC), wallcron.Options{Seconds: true}},
+		{"fold-first America/New_York", "* * * * * *", "America/New_York", time.Date(2026, 11, 1, 5, 0, 0, 0, time.UTC), wallcron.Options{Seconds: true, Fold: wallcron.FoldFirst}},
+		{"gap America/New_York", "* * * * * *", "America/New_York", time.Date(2026, 3, 8, 7, 0, 0, 0, time.UTC), wallcron.Options{Seconds: true}},
+		// The gap-shift source spans the skipped 02:00 hour, which
+		// this schedule never fires in: it must stay dead instead of
+		// pulling every step's scan back to 03:00 wall time.
+		{"gap-shift hour after gap America/New_York", "* * 3 * * *", "America/New_York", time.Date(2026, 3, 8, 7, 0, 0, 0, time.UTC), wallcron.Options{Seconds: true, Gap: wallcron.GapShiftForward}},
+		{"skipped day Pacific/Apia", "* * * * * *", "Pacific/Apia", time.Date(2011, 12, 30, 8, 0, 0, 0, time.UTC), wallcron.Options{Seconds: true}},
 	} {
 		b.Run(tc.name, func(b *testing.B) {
-			schedule, err := wallcron.ParseWithOptions("* * * * * *", tc.timezone, tc.options)
+			schedule, err := wallcron.ParseWithOptions(tc.expression, tc.timezone, tc.options)
 			if err != nil {
 				b.Fatal(err)
 			}
