@@ -47,10 +47,12 @@ func TestScheduleAccessors(t *testing.T) {
 	}
 }
 
-// TestZeroAndNilSchedulePanic pins the invalid zero value: every method
-// panics on a nil or zero receiver, except the unmarshal methods,
-// which populate a zero receiver (pinned in serialize_test.go). On a
-// valid receiver, Equal(nil) returns false, and a zero other panics.
+// TestZeroAndNilSchedulePanic pins the invalid zero value: the
+// methods with no error channel panic on a nil or zero receiver,
+// because a lying zero return would silently disable a job. The
+// error-returning and total methods are pinned separately below, and
+// the unmarshal methods populate a zero receiver (pinned in
+// serialize_test.go).
 func TestZeroAndNilSchedulePanic(t *testing.T) {
 	valid, err := wallcron.Parse("0 9 * * *", "UTC")
 	if err != nil {
@@ -67,21 +69,17 @@ func TestZeroAndNilSchedulePanic(t *testing.T) {
 	zero := &wallcron.Schedule{}
 	for _, schedule := range []*wallcron.Schedule{nilSchedule, zero} {
 		methods := map[string]func(){
-			"Next":        func() { _ = schedule.Next(after) },
-			"Prev":        func() { _ = schedule.Prev(after) },
-			"NextN":       func() { _ = schedule.NextN(after, 3) },
-			"Between":     func() { _ = schedule.Between(after, after.Add(time.Hour)) },
-			"Matches":     func() { _ = schedule.Matches(after) },
-			"ValidateAt":  func() { _ = schedule.ValidateAt(after) }, //nolint:errcheck // panic expected before any error return
-			"Expression":  func() { _ = schedule.Expression() },
-			"Timezone":    func() { _ = schedule.Timezone() },
-			"Location":    func() { _ = schedule.Location() },
-			"String":      func() { _ = schedule.String() },
-			"Canonical":   func() { _ = schedule.Canonical() },
-			"Options":     func() { _ = schedule.Options() },
-			"Equal":       func() { _ = schedule.Equal(valid) },
-			"MarshalJSON": func() { _, _ = schedule.MarshalJSON() }, //nolint:errcheck // panic expected before any error return
-			"MarshalText": func() { _, _ = schedule.MarshalText() }, //nolint:errcheck // panic expected before any error return
+			"Next":       func() { _ = schedule.Next(after) },
+			"Prev":       func() { _ = schedule.Prev(after) },
+			"NextN":      func() { _ = schedule.NextN(after, 3) },
+			"Between":    func() { _ = schedule.Between(after, after.Add(time.Hour)) },
+			"Matches":    func() { _ = schedule.Matches(after) },
+			"Expression": func() { _ = schedule.Expression() },
+			"Timezone":   func() { _ = schedule.Timezone() },
+			"Location":   func() { _ = schedule.Location() },
+			"Canonical":  func() { _ = schedule.Canonical() },
+			"Options":    func() { _ = schedule.Options() },
+			"Fields":     func() { _ = schedule.Fields() },
 		}
 		for name, call := range methods {
 			func() {
@@ -94,14 +92,63 @@ func TestZeroAndNilSchedulePanic(t *testing.T) {
 			}()
 		}
 	}
-	func() {
-		defer func() {
-			if recover() == nil {
-				t.Errorf("Equal(zero) did not panic")
-			}
-		}()
-		valid.Equal(zero)
-	}()
+}
+
+// TestInvalidScheduleBoundary pins the non-panicking surface for a
+// nil or zero Schedule, the state a missing JSON field, a failed
+// pointer load, an optional config value or a map lookup produces:
+// IsZero detects it, ValidateAt and the marshal methods return
+// ErrInvalidSchedule, and String and Equal are total.
+func TestInvalidScheduleBoundary(t *testing.T) {
+	valid, err := wallcron.Parse("0 9 * * *", "UTC")
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	impossible, err := wallcron.Parse("0 0 30 2 *", "UTC")
+	if err != nil {
+		t.Fatalf("Parse impossible: %v", err)
+	}
+	if valid.IsZero() || impossible.IsZero() {
+		t.Errorf("IsZero on parsed schedules = true, want false (impossible is still constructed)")
+	}
+	after := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	var nilSchedule *wallcron.Schedule
+	zero := &wallcron.Schedule{}
+	for name, schedule := range map[string]*wallcron.Schedule{"nil": nilSchedule, "zero": zero} {
+		if !schedule.IsZero() {
+			t.Errorf("%s IsZero = false, want true", name)
+		}
+		assertExactlyOneSentinel(t, schedule.ValidateAt(after), wallcron.ErrInvalidSchedule)
+		if got, want := schedule.String(), "wallcron: invalid schedule"; got != want {
+			t.Errorf("%s String = %q, want %q", name, got, want)
+		}
+		if schedule.Equal(valid) || valid.Equal(schedule) {
+			t.Errorf("%s Equal(valid) = true, want false both ways", name)
+		}
+	}
+	if !nilSchedule.Equal(zero) || !zero.Equal(nilSchedule) || !zero.Equal(&wallcron.Schedule{}) || !nilSchedule.Equal(nil) {
+		t.Errorf("invalid schedules should be Equal to each other")
+	}
+	for name, marshal := range map[string]func() ([]byte, error){
+		"MarshalJSON": func() ([]byte, error) { return wallcron.Schedule{}.MarshalJSON() },
+		"MarshalText": func() ([]byte, error) { return wallcron.Schedule{}.MarshalText() },
+	} {
+		data, err := marshal()
+		if data != nil || !errors.Is(err, wallcron.ErrInvalidSchedule) {
+			t.Errorf("%s on zero Schedule = %q, %v, want nil, ErrInvalidSchedule", name, data, err)
+		}
+	}
+	if got, want := wallcron.ErrInvalidSchedule.Error(), "wallcron: invalid schedule"; got != want {
+		t.Errorf("ErrInvalidSchedule message = %q, want %q", got, want)
+	}
+	// The invalid String form must not load back as a schedule.
+	var loaded wallcron.Schedule
+	if err := loaded.UnmarshalText([]byte(nilSchedule.String())); err == nil {
+		t.Errorf("UnmarshalText(invalid String) succeeded, want error")
+	}
+	if !loaded.IsZero() {
+		t.Errorf("failed load left receiver non-zero: %v", &loaded)
+	}
 }
 
 // TestEqualAndCanonicalAgreement: Equal is canonical-string equality,

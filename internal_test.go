@@ -634,3 +634,30 @@ func TestDayOffsetSegmentsSentinel(t *testing.T) {
 		}
 	}
 }
+
+// TestIsZeroPartialConstruction pins every IsZero term: a Schedule
+// missing any constructed part is invalid, even though only the zero
+// value is reachable through the public API.
+func TestIsZeroPartialConstruction(t *testing.T) {
+	valid, err := Parse("0 9 * * *", "UTC")
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if valid.IsZero() {
+		t.Fatalf("parsed schedule IsZero = true, want false")
+	}
+	partials := map[string]func(*Schedule){
+		"no location":   func(s *Schedule) { s.location = nil },
+		"short fields":  func(s *Schedule) { s.fields = s.fields[:len(s.fields)-1] },
+		"no expression": func(s *Schedule) { s.expression = "" },
+		"no timezone":   func(s *Schedule) { s.timezone = "" },
+		"no canonical":  func(s *Schedule) { s.canonical = "" },
+	}
+	for name, breakIt := range partials {
+		partial := *valid
+		breakIt(&partial)
+		if !partial.IsZero() {
+			t.Errorf("%s: IsZero = false, want true", name)
+		}
+	}
+}
