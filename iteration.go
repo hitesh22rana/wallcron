@@ -16,7 +16,11 @@ import (
 // then ends at the last occurrence found, with no zero time padding.
 // n <= 0 returns an empty, non-nil slice. The initial capacity is
 // bounded independently of n, so a huge n does not allocate eagerly;
-// the slice grows only as occurrences are found.
+// the slice grows only as occurrences are found, and eventually
+// allocates in proportion to the occurrences returned, so callers
+// must bound n themselves on a schedule that keeps occurring. Each
+// step costs a Next search, so dense results cost that per
+// occurrence.
 func (s *Schedule) NextN(after time.Time, n int) []time.Time {
 	s.mustValid()
 	if n <= 0 {
@@ -45,10 +49,13 @@ func (s *Schedule) NextN(after time.Time, n int) []time.Time {
 // even if end lies further out.
 //
 // No search happens until the sequence is ranged over, each
-// occurrence is computed on demand, and breaking out of the range
-// stops the search, so a wide window costs only the occurrences
-// actually consumed. The sequence can be ranged over again; each
-// range starts fresh from start. A nil or zero receiver panics when
+// occurrence is computed on demand at the cost of one Next search,
+// and breaking out of the range stops the search, so a wide window
+// costs only the occurrences actually consumed, plus at most one
+// lookahead search that finds the next occurrence past end or none
+// within the horizon. Yielding the exact end needs no lookahead.
+// The sequence can be ranged over again; each range starts fresh
+// from start. A nil or zero receiver panics when
 // Between is called, like every method, not when iteration starts.
 func (s *Schedule) Between(start, end time.Time) iter.Seq[time.Time] {
 	s.mustValid()
@@ -62,7 +69,7 @@ func (s *Schedule) Between(start, end time.Time) iter.Seq[time.Time] {
 			if next.IsZero() || next.After(end) {
 				return
 			}
-			if !yield(next) {
+			if !yield(next) || next.Equal(end) {
 				return
 			}
 			cursor = next

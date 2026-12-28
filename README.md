@@ -92,10 +92,15 @@ occurrences span more than one horizon, while a step that finds no
 occurrence within the horizon ends the result there, even if `end`
 lies further out. `NextN` with `n <= 0` returns an empty slice, fewer
 than `n` when the occurrences run out, and never allocates in
-proportion to `n` up front. `Between` searches nothing until it is
-ranged over, computes each occurrence on demand, and stops searching
-when the range breaks, so a wide window costs only what is consumed;
-it can be ranged over again, each range starting fresh. A nil or zero
+proportion to `n` up front; the result does eventually allocate in
+proportion to the occurrences returned, so bound `n` yourself on a
+schedule that keeps occurring. Each step of either method costs a
+`Next` search, so dense iteration costs that per occurrence.
+`Between` searches nothing until it is ranged over, computes each
+occurrence on demand, and stops searching when the range breaks, so
+a wide window costs only what is consumed plus at most one lookahead
+search past the end (none when the exact end is yielded). It can be
+ranged over again, each range starting fresh. A nil or zero
 receiver panics at call time for both, like every method.
 
 Store `Expression()` and `Timezone()` and re-`Parse` on load. The
