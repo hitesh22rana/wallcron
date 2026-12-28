@@ -50,7 +50,8 @@ func Timezones() []string {
 // (Local, Factory, posix/... and right/... spellings) and names outside
 // the catalog are rejected with ErrInvalidTimezone. It does not consult
 // runtime zoneinfo, so it succeeds for a catalog name whose rules the
-// runtime cannot load; Parse is the operation that can fail with
+// runtime cannot load; operations that load runtime rules (Parse,
+// NextAfter, PrevBefore, unmarshaling) can fail with
 // ErrTimezoneUnavailable.
 func CanonicalTimezone(timezone string) (string, error) {
 	zone := strings.TrimSpace(timezone)

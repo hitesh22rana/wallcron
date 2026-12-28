@@ -103,6 +103,8 @@ jobs:
           go-version: stable
       - name: fuzz parse
         run: go test -run '^$' -fuzz FuzzParse -fuzztime 30s .
+      - name: fuzz unmarshal
+        run: go test -run '^$' -fuzz FuzzUnmarshalSchedule -fuzztime 30s .
 
   module-archive:
     name: module archive (pre-tag)

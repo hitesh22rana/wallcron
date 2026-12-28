@@ -3,7 +3,7 @@
 A five-field cron parser and occurrence engine for Go: deterministic
 `Parse`, anchored occurrence validation, a versioned canonical identity
 (`wc1:`), and a catalog-authoritative timezone namespace. Parser and
-occurrence engine only: no runner, no storage, no job execution.
+occurrence engine only: no runner, no storage engine, no job execution.
 Module `github.com/hitesh22rana/wallcron`, Go 1.23 floor, standard
 library only in the core package.
 
@@ -57,9 +57,16 @@ with code, fixtures and corpus:
   receiver at call time, even for arguments that would be empty.
 - `Parse` never reads the clock and never checks occurrence.
   Validation is explicit and anchored (`ValidateAt`, `NextAfter`).
-- Every method panics on a nil or zero `Schedule` receiver. On a
-  valid receiver, `Equal(nil)` returns false. Storage is expression
-  plus timezone; canonical strings are identity keys, not a storage
+- Every method panics on a nil or zero `Schedule` receiver, except
+  `UnmarshalJSON` and `UnmarshalText`, which populate a zero
+  receiver (a nil receiver is `ErrInvalidSchedule`). On a valid
+  receiver, `Equal(nil)` returns false. Storage is expression plus
+  timezone: JSON `{"expression":...,"timezone":...}` or text
+  `<expression> @ <timezone>`, strict structure, loading through
+  `Parse` so spelling is preserved and aliases canonicalize. The
+  serialized form has no version marker by decision: adding a field
+  is a breaking change for older readers, which reject unknown
+  fields. Canonical strings are identity keys, not a storage
   format, and are not parseable.
 
 ## Fixtures and generated data

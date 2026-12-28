@@ -37,7 +37,7 @@ import (
 // identity changes (a canonical name becoming an alias, or the reverse)
 // can still change a wc1 string and are called out in release notes.
 // Canonical strings are not parseable and are not a storage format;
-// store Expression and Timezone instead.
+// store the marshaled form, or Expression and Timezone, instead.
 func (s *Schedule) Canonical() string {
 	s.mustValid()
 	return s.canonical

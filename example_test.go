@@ -1,6 +1,7 @@
 package wallcron_test
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -121,4 +122,24 @@ func ExampleSchedule_Between() {
 	// Output:
 	// 2026-01-05T04:00:00Z
 	// 2026-01-06T04:00:00Z
+}
+
+func ExampleSchedule_MarshalJSON() {
+	schedule, err := wallcron.Parse("30 9 * * MON-FRI", "Asia/Kolkata")
+	if err != nil {
+		panic(err)
+	}
+	data, err := json.Marshal(schedule)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(string(data))
+	var loaded wallcron.Schedule
+	if err := json.Unmarshal(data, &loaded); err != nil {
+		panic(err)
+	}
+	fmt.Println(schedule.Equal(&loaded), loaded.String())
+	// Output:
+	// {"expression":"30 9 * * MON-FRI","timezone":"Asia/Kolkata"}
+	// true 30 9 * * MON-FRI @ Asia/Kolkata
 }

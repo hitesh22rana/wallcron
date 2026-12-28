@@ -981,10 +981,11 @@ func TestNextAfterRejectsInvalidSchedule(t *testing.T) {
 	}
 }
 
-// TestSentinelErrors pins the four sentinels: every error wraps exactly
+// TestSentinelErrors pins the five sentinels: every error wraps exactly
 // one of them, so callers can distinguish a malformed expression, an
-// unknown timezone, unavailable runtime timezone data, and no occurrence
-// within the horizon with errors.Is.
+// unknown timezone, unavailable runtime timezone data, no occurrence
+// within the horizon, and a malformed serialized schedule with
+// errors.Is.
 func TestSentinelErrors(t *testing.T) {
 	after := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	sentinels := []error{
@@ -992,6 +993,7 @@ func TestSentinelErrors(t *testing.T) {
 		wallcron.ErrInvalidTimezone,
 		wallcron.ErrTimezoneUnavailable,
 		wallcron.ErrNoOccurrence,
+		wallcron.ErrInvalidSchedule,
 	}
 	checkExactlyOne := func(err, want error) {
 		t.Helper()
@@ -1045,6 +1047,9 @@ func TestSentinelErrors(t *testing.T) {
 		_, err = wallcron.Canonical(tc.expression, tc.timezone)
 		checkExactlyOne(err, tc.want)
 	}
+	var loaded wallcron.Schedule
+	checkExactlyOne(loaded.UnmarshalJSON([]byte(`null`)), wallcron.ErrInvalidSchedule)
+	checkExactlyOne(loaded.UnmarshalText([]byte(`@daily UTC`)), wallcron.ErrInvalidSchedule)
 	// Canonical does not check occurrence, so a never-occurring
 	// schedule still canonicalizes without the sentinel.
 	if _, err := wallcron.Canonical("0 0 30 2 *", "UTC"); err != nil {

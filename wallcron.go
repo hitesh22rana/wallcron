@@ -40,12 +40,17 @@
 // dependent: a catalog name the runtime cannot load fails with
 // ErrTimezoneUnavailable.
 //
-// A Schedule is immutable, safe for concurrent use, and must be
-// constructed with Parse. The zero value and a nil *Schedule are
-// invalid: every method panics on a nil or zero receiver. On a valid
-// receiver, Equal(nil) returns false. Store the expression and timezone
-// (Schedule.Expression and Schedule.Timezone) and re-Parse on load; the
-// canonical form is an identity key, not a storage format.
+// A Schedule is immutable after construction, safe for concurrent
+// use, and must be constructed with Parse or loaded with
+// UnmarshalJSON or
+// UnmarshalText. The zero value and a nil *Schedule are invalid:
+// every method panics on a nil or zero receiver, except the
+// unmarshal methods, which populate a zero receiver. On a valid
+// receiver, Equal(nil) returns false. Do not unmarshal into a
+// Schedule concurrently with using it. A Schedule marshals as its
+// expression and timezone (JSON object or "<expression> @
+// <timezone>" text) and loads back through Parse; the canonical
+// form is an identity key, not a storage format.
 package wallcron
 
 import (
@@ -158,10 +163,12 @@ type parsedField struct {
 	star bool
 }
 
-// Schedule is a parsed cron schedule. It is opaque and immutable; the
-// zero value is invalid and every method panics on a nil or zero
-// receiver; on a valid receiver, Equal(nil) returns false. Construct
-// schedules with Parse.
+// Schedule is a parsed cron schedule. It is opaque and immutable
+// after construction (do not unmarshal into it concurrently with
+// use); the zero value is invalid and every method panics on a nil or zero
+// receiver, except UnmarshalJSON and UnmarshalText, which populate a
+// zero receiver; on a valid receiver, Equal(nil) returns false.
+// Construct schedules with Parse or by unmarshaling.
 type Schedule struct {
 	expression string
 	canonical  string
@@ -175,7 +182,7 @@ type Schedule struct {
 // always through Parse.
 func (s *Schedule) mustValid() {
 	if s == nil || s.location == nil || len(s.fields) != len(fieldSpecs) {
-		panic("wallcron: use of nil or zero Schedule; construct schedules with Parse")
+		panic("wallcron: use of nil or zero Schedule; construct schedules with Parse or unmarshal into a zero Schedule")
 	}
 }
 
@@ -332,8 +339,8 @@ func (s *Schedule) Location() *time.Location {
 	return s.location
 }
 
-// String returns "<expression> @ <timezone>" for diagnostics. It is not
-// a serialization format and carries no stability promise.
+// String returns "<expression> @ <timezone>", the same form
+// MarshalText produces, for diagnostics and text storage.
 func (s *Schedule) String() string {
 	s.mustValid()
 	return s.expression + " @ " + s.timezone

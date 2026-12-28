@@ -23,4 +23,10 @@ var (
 	// while an all-gap wall time is rule-dependent. Same sentinel,
 	// different cause.
 	ErrNoOccurrence = errors.New("wallcron: no occurrence")
+	// ErrInvalidSchedule reports a malformed serialized schedule:
+	// the JSON or text structure itself, as opposed to a malformed
+	// expression or timezone inside it, which wrap
+	// ErrInvalidExpression or ErrInvalidTimezone. It also reports
+	// unmarshaling into a nil *Schedule receiver.
+	ErrInvalidSchedule = errors.New("wallcron: invalid serialized schedule")
 )
