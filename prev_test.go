@@ -113,6 +113,13 @@ func TestPrevZeroInstant(t *testing.T) {
 	if !got.Equal(want) {
 		t.Errorf("Prev(zero in other location) = %s, want %s", got, want)
 	}
+	// In UTC+1, zero is 01:00 local. The search must continue to 00:59
+	// on the same wall date instead of skipping to the previous date.
+	east := mustParse(t, "* * * * *", "Etc/GMT-1")
+	got = east.Prev(time.Time{}.Add(time.Second))
+	if !got.Equal(want) {
+		t.Errorf("Prev just after zero in UTC+1 = %s, want %s", got, want)
+	}
 }
 
 func TestPrevNoOccurrence(t *testing.T) {
