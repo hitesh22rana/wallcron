@@ -2,14 +2,13 @@ package wallcron
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/hitesh22rana/wallcron/internal/strictjson"
+	"github.com/hitesh22rana/wallcron/internal/tzmanifest"
 )
 
 // TestHorizonDaysIsFullGregorianCycle guards the search window
@@ -217,79 +216,12 @@ func TestTimezoneIndexCollisionDetection(t *testing.T) {
 	}
 }
 
-type timezoneManifest struct {
-	Version   string          `json:"version"`
-	Profile   timezoneProfile `json:"profile"`
-	Canonical []string        `json:"canonical"`
-	Aliases   [][2]string     `json:"aliases"`
-}
+type timezoneManifest = tzmanifest.Manifest
 
-type timezoneProfile struct {
-	Source        string   `json:"source"`
-	Files         []string `json:"files"`
-	ExcludedFiles []string `json:"excludedFiles"`
-	Zic           string   `json:"zic"`
-	Notes         string   `json:"notes"`
-}
-
-// decodeTimezoneManifest decodes the manifest strictly, like the
-// fixtures: unknown, duplicate and case-variant fields and trailing
-// data are errors, so a regenerated manifest cannot silently gain a
-// field this harness ignores. Required strings must also be
-// nonempty, matching internal/tzgen parseManifest: JSON null, a
-// missing field and an explicit empty string all decode to "".
-// Keep the two validations in sync.
+// decodeTimezoneManifest uses the shared strict decoder and catalog
+// invariants, the same validation tables-only regeneration applies.
 func decodeTimezoneManifest(contents []byte) (timezoneManifest, error) {
-	var manifest timezoneManifest
-	if err := strictjson.Decode(contents, &manifest); err != nil {
-		return timezoneManifest{}, err
-	}
-	if err := validateTimezoneManifest(&manifest); err != nil {
-		return timezoneManifest{}, err
-	}
-	return manifest, nil
-}
-
-func validateTimezoneManifest(manifest *timezoneManifest) error {
-	if manifest.Version == "" {
-		return fmt.Errorf("manifest version is empty")
-	}
-	if len(manifest.Canonical) == 0 {
-		return fmt.Errorf("manifest canonical zones are empty")
-	}
-	for i, name := range manifest.Canonical {
-		if name == "" {
-			return fmt.Errorf("manifest canonical zone %d is empty", i)
-		}
-	}
-	for i, pair := range manifest.Aliases {
-		if pair[0] == "" {
-			return fmt.Errorf("manifest alias %d has an empty name", i)
-		}
-		if pair[1] == "" {
-			return fmt.Errorf("manifest alias %d (%q) has an empty target", i, pair[0])
-		}
-	}
-	for _, field := range []struct{ name, value string }{
-		{"source", manifest.Profile.Source},
-		{"zic", manifest.Profile.Zic},
-		{"notes", manifest.Profile.Notes},
-	} {
-		if field.value == "" {
-			return fmt.Errorf("manifest profile %s is empty", field.name)
-		}
-	}
-	for i, name := range manifest.Profile.Files {
-		if name == "" {
-			return fmt.Errorf("manifest profile file %d is empty", i)
-		}
-	}
-	for i, name := range manifest.Profile.ExcludedFiles {
-		if name == "" {
-			return fmt.Errorf("manifest profile excluded file %d is empty", i)
-		}
-	}
-	return nil
+	return tzmanifest.Parse(contents)
 }
 
 func loadTimezoneManifest(t *testing.T) timezoneManifest {
@@ -307,7 +239,12 @@ func loadTimezoneManifest(t *testing.T) timezoneManifest {
 
 // TestTimezoneManifestStrictDecoding pins the manifest strictness.
 func TestTimezoneManifestStrictDecoding(t *testing.T) {
-	valid := `{"version":"2026f","profile":{"source":"s","files":[],"excludedFiles":[],"zic":"z","notes":"n"},"canonical":["UTC"],"aliases":[]}`
+	if tzmanifest.MaxTimezoneLength != MaxTimezoneLength {
+		t.Fatalf("tzmanifest.MaxTimezoneLength = %d, MaxTimezoneLength = %d; keep them in sync",
+			tzmanifest.MaxTimezoneLength, MaxTimezoneLength)
+	}
+	valid := `{"version":"2026f","profile":{"source":"s","files":["africa"],"excludedFiles":["backzone"],"zic":"z","notes":"n"},` +
+		`"canonical":["Africa/Abidjan","Asia/Kolkata","UTC"],"aliases":[["Africa/Accra","Africa/Abidjan"],["Asia/Calcutta","Asia/Kolkata"]]}`
 	if _, err := decodeTimezoneManifest([]byte(valid)); err != nil {
 		t.Fatalf("decodeTimezoneManifest(valid): %v", err)
 	}
@@ -315,43 +252,53 @@ func TestTimezoneManifestStrictDecoding(t *testing.T) {
 		return strings.Replace(valid, old, replacement, 1)
 	}
 	for name, contents := range map[string]string{
-		"unknown field":       `{"version":"2026f","status":"deferred"}`,
-		"unknown profile":     `{"profile":{"status":"deferred"}}`,
-		"duplicate field":     `{"version":"2026f","version":"2026f"}`,
-		"case-variant field":  `{"Version":"2026f"}`,
-		"case-variant nested": `{"profile":{"Source":"s"}}`,
-		"trailing brace":      `{"version":"2026f"}}`,
-		"trailing value":      `{"version":"2026f"} {"version":"2026f"}`,
-		"alias pair short":    `{"aliases":[["A"]]}`,
-		"alias pair long":     `{"aliases":[["A","B","C"]]}`,
-		"null alias pair":     `{"aliases":[null]}`,
+		"unknown field":       mutate(`"version":"2026f"`, `"version":"2026f","status":"deferred"`),
+		"unknown profile":     mutate(`"source":"s"`, `"source":"s","status":"deferred"`),
+		"duplicate field":     mutate(`"version":"2026f"`, `"version":"2026f","version":"2026f"`),
+		"case-variant field":  mutate(`"version":"2026f"`, `"Version":"2026f"`),
+		"case-variant nested": mutate(`"source":"s"`, `"Source":"s"`),
+		"trailing brace":      valid + `}`,
+		"trailing value":      valid + ` {"version":"2026f"}`,
+		"alias pair short":    mutate(`["Africa/Accra","Africa/Abidjan"]`, `["Africa/Accra"]`),
+		"alias pair long":     mutate(`["Africa/Accra","Africa/Abidjan"]`, `["Africa/Accra","Africa/Abidjan","extra"]`),
+		"null alias pair":     mutate(`["Africa/Accra","Africa/Abidjan"]`, `null`),
 		"top-level null":      `null`,
 		// Semantic cases mutate an otherwise valid manifest, so each
 		// one isolates the guard it pins.
 		"null version":            mutate(`"version":"2026f"`, `"version":null`),
 		"empty version":           mutate(`"version":"2026f"`, `"version":""`),
 		"missing version":         mutate(`"version":"2026f",`, ``),
-		"null canonical":          mutate(`"canonical":["UTC"]`, `"canonical":null`),
-		"empty canonical":         mutate(`"canonical":["UTC"]`, `"canonical":[]`),
-		"missing canonical":       mutate(`"canonical":["UTC"],`, ``),
-		"null canonical element":  mutate(`"canonical":["UTC"]`, `"canonical":[null]`),
-		"empty canonical element": mutate(`"canonical":["UTC"]`, `"canonical":[""]`),
-		"null alias name":         mutate(`"aliases":[]`, `"aliases":[[null,"Africa/Abidjan"]]`),
-		"null alias target":       mutate(`"aliases":[]`, `"aliases":[["Africa/Accra",null]]`),
-		"null alias elements":     mutate(`"aliases":[]`, `"aliases":[[null,null]]`),
-		"empty alias name":        mutate(`"aliases":[]`, `"aliases":[["","Africa/Abidjan"]]`),
-		"empty alias target":      mutate(`"aliases":[]`, `"aliases":[["Africa/Accra",""]]`),
-		"null profile":            mutate(`"profile":{"source":"s","files":[],"excludedFiles":[],"zic":"z","notes":"n"}`, `"profile":null`),
+		"null canonical":          mutate(`"canonical":["Africa/Abidjan","Asia/Kolkata","UTC"]`, `"canonical":null`),
+		"empty canonical":         mutate(`"canonical":["Africa/Abidjan","Asia/Kolkata","UTC"]`, `"canonical":[]`),
+		"missing canonical":       mutate(`"canonical":["Africa/Abidjan","Asia/Kolkata","UTC"],`, ``),
+		"null canonical element":  mutate(`"Asia/Kolkata","UTC"`, `null,"UTC"`),
+		"empty canonical element": mutate(`"Asia/Kolkata","UTC"`, `"","UTC"`),
+		"null alias name":         mutate(`["Africa/Accra","Africa/Abidjan"]`, `[null,"Africa/Abidjan"]`),
+		"null alias target":       mutate(`["Africa/Accra","Africa/Abidjan"]`, `["Africa/Accra",null]`),
+		"null alias elements":     mutate(`["Africa/Accra","Africa/Abidjan"]`, `[null,null]`),
+		"empty alias name":        mutate(`["Africa/Accra","Africa/Abidjan"]`, `["","Africa/Abidjan"]`),
+		"empty alias target":      mutate(`["Africa/Accra","Africa/Abidjan"]`, `["Africa/Accra",""]`),
+		"null profile":            mutate(`"profile":{"source":"s","files":["africa"],"excludedFiles":["backzone"],"zic":"z","notes":"n"}`, `"profile":null`),
 		"null profile source":     mutate(`"source":"s"`, `"source":null`),
 		"empty profile source":    mutate(`"source":"s"`, `"source":""`),
 		"null profile zic":        mutate(`"zic":"z"`, `"zic":null`),
 		"empty profile zic":       mutate(`"zic":"z"`, `"zic":""`),
 		"null profile notes":      mutate(`"notes":"n"`, `"notes":null`),
 		"empty profile notes":     mutate(`"notes":"n"`, `"notes":""`),
-		"null profile file":       mutate(`"files":[]`, `"files":[null]`),
-		"empty profile file":      mutate(`"files":[]`, `"files":[""]`),
-		"null excluded file":      mutate(`"excludedFiles":[]`, `"excludedFiles":[null]`),
-		"empty excluded file":     mutate(`"excludedFiles":[]`, `"excludedFiles":[""]`),
+		"null profile file":       mutate(`"files":["africa"]`, `"files":[null]`),
+		"empty profile file":      mutate(`"files":["africa"]`, `"files":[""]`),
+		"null excluded file":      mutate(`"excludedFiles":["backzone"]`, `"excludedFiles":[null]`),
+		"empty excluded file":     mutate(`"excludedFiles":["backzone"]`, `"excludedFiles":[""]`),
+		"duplicate canonical":     mutate(`"Asia/Kolkata","UTC"`, `"Africa/Abidjan","UTC"`),
+		"unknown alias target":    mutate(`["Africa/Accra","Africa/Abidjan"]`, `["Africa/Accra","Africa/Missing"]`),
+		"alias to alias target":   mutate(`["Africa/Accra","Africa/Abidjan"]`, `["Africa/Accra","Asia/Calcutta"]`),
+		"whitespace alias target": mutate(`["Africa/Accra","Africa/Abidjan"]`, `["Africa/Accra","   "]`),
+		"empty aliases":           mutate(`"aliases":[["Africa/Accra","Africa/Abidjan"],["Asia/Calcutta","Asia/Kolkata"]]`, `"aliases":[]`),
+		"null aliases":            mutate(`"aliases":[["Africa/Accra","Africa/Abidjan"],["Asia/Calcutta","Asia/Kolkata"]]`, `"aliases":null`),
+		"empty files":             mutate(`"files":["africa"]`, `"files":[]`),
+		"null files":              mutate(`"files":["africa"]`, `"files":null`),
+		"empty excluded files":    mutate(`"excludedFiles":["backzone"]`, `"excludedFiles":[]`),
+		"null excluded files":     mutate(`"excludedFiles":["backzone"]`, `"excludedFiles":null`),
 	} {
 		if _, err := decodeTimezoneManifest([]byte(contents)); err == nil {
 			t.Errorf("decodeTimezoneManifest with %s succeeded, want error", name)
