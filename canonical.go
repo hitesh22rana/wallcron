@@ -8,8 +8,10 @@ import (
 
 // Canonical returns the schedule's opaque, versioned identity key:
 // "wc1:" followed by the normalized scheduling rule and the canonical
-// timezone name. Two schedules are Equal exactly when their canonical
-// strings are equal (same library and catalog version).
+// timezone name. Two valid schedules are Equal exactly when their
+// canonical strings are equal (same library and catalog version);
+// invalid (nil or zero) schedules are Equal to each other and have no
+// canonical string, so check IsZero before deduping by Canonical.
 //
 // The normalized rule is the reduced calendar predicate plus the fold
 // mode and gap policy: descriptors expanded, names and leading zeros resolved to sorted

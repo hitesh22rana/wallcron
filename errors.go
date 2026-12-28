@@ -27,8 +27,11 @@ var (
 	// the JSON or text structure itself, as opposed to a malformed
 	// expression or timezone inside it, which wrap
 	// ErrInvalidExpression or ErrInvalidTimezone. It also reports
-	// unmarshaling into a nil *Schedule receiver.
-	ErrInvalidSchedule = errors.New("wallcron: invalid serialized schedule")
+	// use of a nil or zero Schedule where the signature can return
+	// an error: ValidateAt on a nil or zero receiver, MarshalJSON
+	// and MarshalText on a zero Schedule, and unmarshaling into a
+	// nil *Schedule receiver.
+	ErrInvalidSchedule = errors.New("wallcron: invalid schedule")
 	// ErrInvalidOptions reports an out-of-range FoldPolicy or
 	// GapPolicy value passed to ParseWithOptions,
 	// CanonicalWithOptions, NextAfterWithOptions or
