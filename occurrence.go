@@ -410,15 +410,18 @@ func dayOffsetSegments(dayStart time.Time, location *time.Location) []offsetSegm
 
 // Matches reports whether instant is an occurrence of the schedule.
 // Alignment is by local wall time: the instant's local second and
-// nanosecond must be zero, so a historical offset with seconds (for
-// example midnight in Europe/Paris in 1890, 23:50:39Z) still matches.
+// nanosecond must be zero (gap-shifted occurrences below are the
+// exception), so a historical offset with seconds (for example
+// midnight in Europe/Paris in 1890, 23:50:39Z) still matches.
 // A repeated wall time matches at the instants the fold policy selects
 // (by default both for star minute or hour fields, only the first when
 // both are fixed), exactly as Next enumerates occurrences. A
 // gap-shifted occurrence matches at its shifted instant, whose local
 // wall time is the scheduled wall time moved by the length of the gap
-// and need not itself satisfy the fields. The reserved zero instant
-// never matches.
+// and need not itself satisfy the fields; when that gap length is not
+// a whole number of minutes, its local second need not be zero either.
+// Only the instant matters, never the location attached to it. The
+// reserved zero instant never matches.
 func (s *Schedule) Matches(instant time.Time) bool {
 	s.mustValid()
 	if instant.IsZero() {
@@ -474,7 +477,7 @@ func (s *Schedule) matchesShifted(instant time.Time) bool {
 	year, month, day := local.Date()
 	dayStart := time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
 	for _, segment := range dayOffsetSegments(dayStart, s.location) {
-		wall := instant.Add(time.Duration(segment.offset) * time.Second)
+		wall := instant.UTC().Add(time.Duration(segment.offset) * time.Second)
 		if wall.Second() != 0 || wall.Nanosecond() != 0 {
 			continue
 		}

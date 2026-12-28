@@ -146,6 +146,62 @@ func TestGapPolicies(t *testing.T) {
 	}
 }
 
+// Matches depends only on the instant, never on the location the
+// caller attached to it. The gap-shift path derives candidate wall
+// times from segment offsets, so a non-UTC representation must not
+// add the caller's offset a second time.
+func TestGapShiftMatchesLocationIndependent(t *testing.T) {
+	locations := []*time.Location{
+		time.UTC,
+		time.FixedZone("plus0530", 5*3600+30*60),
+		time.FixedZone("odd", 3600+2*60+3),
+	}
+	cases := []struct {
+		name    string
+		gap     wallcron.GapPolicy
+		instant time.Time
+		want    bool
+	}{
+		{"forward shifted", wallcron.GapShiftForward, utc(2026, time.March, 8, 7, 30), true},
+		{"forward plain day", wallcron.GapShiftForward, utc(2026, time.March, 9, 6, 30), true},
+		{"forward ordinary non-occurrence", wallcron.GapShiftForward, utc(2026, time.March, 9, 10, 30), false},
+		{"backward shifted", wallcron.GapShiftBackward, utc(2026, time.March, 8, 6, 30), true},
+		{"backward plain day", wallcron.GapShiftBackward, utc(2026, time.March, 9, 6, 30), true},
+		{"backward ordinary non-occurrence", wallcron.GapShiftBackward, utc(2026, time.March, 9, 10, 30), false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			schedule := mustParseOptions(t, "30 2 * * *", "America/New_York", wallcron.Options{Gap: tc.gap})
+			representations := append([]*time.Location{schedule.Location()}, locations...)
+			for _, location := range representations {
+				instant := tc.instant.In(location)
+				if got := schedule.Matches(instant); got != tc.want {
+					t.Errorf("Matches(%v) = %v, want %v", instant, got, tc.want)
+				}
+			}
+		})
+	}
+
+	// UTC schedules compare equal across policies, so their Matches
+	// results must agree in every representation too.
+	plain := mustParseOptions(t, "@daily", "UTC", wallcron.Options{})
+	shifted := mustParseOptions(t, "@daily", "UTC", wallcron.Options{Gap: wallcron.GapShiftForward})
+	if !plain.Equal(shifted) {
+		t.Fatal("UTC @daily schedules with different gap policies are not Equal")
+	}
+	newYork, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatalf("LoadLocation: %v", err)
+	}
+	for _, instant := range []time.Time{utc(2026, time.March, 9, 0, 0), utc(2026, time.March, 9, 4, 0)} {
+		local := instant.In(newYork)
+		if plain.Matches(local) != shifted.Matches(local) {
+			t.Errorf("Equal UTC schedules disagree on Matches(%v): plain %v, shifted %v",
+				local, plain.Matches(local), shifted.Matches(local))
+		}
+	}
+}
+
 func TestGapPolicySkippedDayAndSubHour(t *testing.T) {
 	// Pacific/Apia skipped 2011-12-30 entirely (-10:00 to +14:00).
 	forward := mustParseOptions(t, "0 9 30 12 *", "Pacific/Apia", wallcron.Options{Gap: wallcron.GapShiftForward})

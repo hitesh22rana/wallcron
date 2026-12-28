@@ -15,7 +15,7 @@ import (
 // Expression/Timezone/Options and through JSON and text
 // serialization to an Equal schedule with an identical Canonical,
 // preserved expression spelling and canonical timezone; Next is strictly after the anchor or zero;
-// Prev is strictly before the anchor and matching, or zero; NextN
+// Prev is strictly before the anchor and matching (in the schedule location representation too), or zero; NextN
 // and a bounded Between agree step for step with a repeated-Next
 // cursor, including exhaustion below the bound and NextN never
 // returning more than requested, are strictly increasing and
@@ -102,7 +102,7 @@ func FuzzParse(f *testing.F) {
 		if next := schedule.Next(anchor); !next.IsZero() && !next.After(anchor) {
 			t.Fatalf("Next(%q, %q) = %s, want strictly after %s or zero", expression, timezone, next, anchor)
 		}
-		if prev := schedule.Prev(anchor); !prev.IsZero() && (!prev.Before(anchor) || !schedule.Matches(prev)) {
+		if prev := schedule.Prev(anchor); !prev.IsZero() && (!prev.Before(anchor) || (!schedule.Matches(prev) || !schedule.Matches(prev.In(schedule.Location())))) {
 			t.Fatalf("Prev(%q, %q) = %s, want a matching occurrence strictly before %s or zero", expression, timezone, prev, anchor)
 		}
 		// NextN and Between must agree step for step with an
@@ -116,7 +116,7 @@ func FuzzParse(f *testing.F) {
 		cursor := anchor
 		for i, occurrence := range nextN {
 			want := schedule.Next(cursor)
-			if want.IsZero() || !occurrence.Equal(want) || !occurrence.After(cursor) || !schedule.Matches(occurrence) {
+			if want.IsZero() || !occurrence.Equal(want) || !occurrence.After(cursor) || (!schedule.Matches(occurrence) || !schedule.Matches(occurrence.In(schedule.Location()))) {
 				t.Fatalf("NextN(%q, %q)[%d] = %s, want repeated Next %s, matching", expression, timezone, i, occurrence, want)
 			}
 			cursor = occurrence
@@ -130,7 +130,7 @@ func FuzzParse(f *testing.F) {
 		for occurrence := range schedule.Between(anchor, end) {
 			want := schedule.Next(cursor)
 			if want.IsZero() || want.After(end) || !occurrence.Equal(want) ||
-				!occurrence.After(cursor) || !schedule.Matches(occurrence) {
+				!occurrence.After(cursor) || (!schedule.Matches(occurrence) || !schedule.Matches(occurrence.In(schedule.Location()))) {
 				t.Fatalf("Between(%q, %q) yielded %s, want repeated Next %s inside (anchor, end], increasing, matching", expression, timezone, occurrence, want)
 			}
 			cursor = occurrence
