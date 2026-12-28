@@ -1,0 +1,140 @@
+package wallcron
+
+import (
+	"fmt"
+	"strings"
+	"time"
+)
+
+// TimezoneCatalogVersion returns the IANA release the built-in timezone
+// catalog was generated from, for example "2026f". It versions the
+// catalog names and aliases (the identifiers this package accepts and
+// the canonical identity each resolves to), not the runtime transition
+// rules, which come from the runtime timezone database and are
+// versioned separately by the system, ZONEINFO, the Go archive, or an
+// embedded time/tzdata fallback. The catalog bounds identifiers, not
+// runtime transition rules: a catalog update can add, remove or
+// re-canonicalize a name, but it never changes when a schedule occurs;
+// a runtime rules update can change occurrences without changing any
+// identifier or canonical string.
+func TimezoneCatalogVersion() string {
+	return timezoneCatalogVersion
+}
+
+// CanonicalTimezone resolves a timezone name against the catalog only:
+// any-case catalog names and aliases resolve to the canonical catalog
+// name, an empty name resolves to UTC, and host-dependent names
+// (Local, Factory, posix/... and right/... spellings) and names outside
+// the catalog are rejected with ErrInvalidTimezone. It does not consult
+// runtime zoneinfo, so it succeeds for a catalog name whose rules the
+// runtime cannot load; Parse is the operation that can fail with
+// ErrTimezoneUnavailable.
+func CanonicalTimezone(timezone string) (string, error) {
+	zone := strings.TrimSpace(timezone)
+	if zone == "" {
+		zone = DefaultTimezone
+	}
+	if len(zone) > MaxTimezoneLength {
+		return "", fmt.Errorf("%w: timezone exceeds %d bytes after trimming", ErrInvalidTimezone, MaxTimezoneLength)
+	}
+	if hostTimezones[strings.ToLower(zone)] {
+		return "", fmt.Errorf("%w: timezone %q is not allowed; use an IANA timezone name such as UTC", ErrInvalidTimezone, timezone)
+	}
+	if !validTimezoneSpelling(zone) {
+		return "", fmt.Errorf("%w: invalid timezone %q", ErrInvalidTimezone, timezone)
+	}
+	// The catalog is authoritative: a name it does not know is rejected
+	// even if the runtime could load it (a zone added by a newer tzdata
+	// than the catalog, or a backzone name on a host that ships one).
+	// New zones arrive via catalog updates, so accepted identifiers and
+	// canonical identities never depend on the host.
+	canonical, ok := timezoneByLowercase[strings.ToLower(zone)]
+	if !ok {
+		return "", fmt.Errorf("%w: timezone %q is not in the wallcron catalog (IANA %s)", ErrInvalidTimezone, timezone, timezoneCatalogVersion)
+	}
+	return canonical, nil
+}
+
+// loadLocation loads runtime timezone rules. It is a variable so tests
+// can simulate a runtime database that cannot load a catalog zone.
+var loadLocation = time.LoadLocation
+
+// resolveTimezone canonicalizes a timezone name against the catalog and
+// loads its runtime rules. A catalog name that fails to load is
+// ErrTimezoneUnavailable, distinct from an unknown name: the identifier
+// is valid, the runtime data is missing.
+func resolveTimezone(timezone string) (string, *time.Location, error) {
+	canonical, err := CanonicalTimezone(timezone)
+	if err != nil {
+		return "", nil, err
+	}
+	location, err := loadLocation(canonical)
+	if err != nil {
+		return "", nil, fmt.Errorf("%w: timezone %q: %v", ErrTimezoneUnavailable, canonical, err) //nolint:errorlint // exactly one sentinel is the contract
+	}
+	return canonical, location, nil
+}
+
+// hostTimezones depend on the host or carry no schedule meaning and are
+// rejected in any letter case.
+var hostTimezones = map[string]bool{
+	"factory":    true,
+	"local":      true,
+	"localtime":  true,
+	"posixrules": true,
+}
+
+// validTimezoneSpelling rejects path spellings such as "./UTC",
+// "Etc//UTC" and "America/./New_York": time.LoadLocation resolves them
+// through the zoneinfo directory, but they are not IANA names (which
+// contain no dots or empty segments) and would be stored
+// non-canonically, breaking equality with the plain spelling. The
+// zoneinfo "posix/" and "right/" directory prefixes are likewise not
+// IANA names: "posix/" duplicates the plain tree under a non-canonical
+// spelling, and "right/" is the leap-second variant, whose instants
+// differ from the plain zone.
+func validTimezoneSpelling(zone string) bool {
+	segments := strings.Split(zone, "/")
+	if strings.EqualFold(segments[0], "posix") || strings.EqualFold(segments[0], "right") {
+		return false
+	}
+	for _, segment := range segments {
+		if segment == "" || strings.Contains(segment, ".") {
+			return false
+		}
+	}
+	return true
+}
+
+// timezoneByLowercase folds every catalog name, canonical names and
+// aliases alike, through its lowercase form to the canonical name that
+// gets stored, so letter case never splits a schedule: "utc",
+// "america/new_york", "etc/utc" and "us/eastern" resolve to UTC,
+// America/New_York, UTC and America/New_York. The tables are generated
+// from data/timezones.json, whose catalog profile excludes backzone, so
+// merged names are links to their canonical zone.
+var timezoneByLowercase = mustBuildTimezoneIndex(timezoneCanonicalNames, timezoneAliases)
+
+// mustBuildTimezoneIndex builds the lowercase timezone index. Two names
+// folding to the same lowercase form must denote the same canonical
+// zone; a collision denoting two zones would make case-insensitive
+// resolution ambiguous, so it is a generated-data error and panics at
+// startup rather than silently picking one (the catalog generator
+// rejects such collisions too).
+func mustBuildTimezoneIndex(canonicalNames []string, aliases map[string]string) map[string]string {
+	index := make(map[string]string, len(canonicalNames)+len(aliases))
+	record := func(name, canonical string) {
+		lower := strings.ToLower(name)
+		if previous, ok := index[lower]; ok && previous != canonical {
+			panic(fmt.Sprintf("wallcron: timezone name %q denotes both %q and %q", lower, previous, canonical))
+		}
+		index[lower] = canonical
+	}
+	for _, name := range canonicalNames {
+		record(name, name)
+	}
+	for alias, canonical := range aliases {
+		record(alias, canonical)
+	}
+	return index
+}

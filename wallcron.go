@@ -1,0 +1,330 @@
+// Package wallcron parses five-field cron schedules and computes their
+// occurrences in an IANA timezone.
+//
+// A schedule is a standard five-field cron expression (minute, hour,
+// day-of-month, month, day-of-week) or one of the descriptors @yearly,
+// @annually, @monthly, @weekly, @daily, @midnight and @hourly
+// (descriptors are lowercase only), evaluated
+// against wall-clock time in an explicit timezone. Lists, ranges, steps
+// and three-letter month/weekday names in any case are supported, as is
+// day-of-week 7 for Sunday.
+// Seconds fields, @every, TZ=/CRON_TZ= prefixes, "?" placeholders and
+// signed numbers are rejected: the timezone is a separate, explicit input.
+//
+// The day rule follows Vixie cron: a day field starting with "*"
+// (including a stepped form such as "*/2") carries the star bit, and when
+// either day field carries it both fields must match (the stepped set
+// still restricts); only when both day fields are restricted (neither
+// starts with "*") does either field matching suffice. The star bit is a
+// property of the first character of the field, so "*/5,0" and "0,*/5"
+// are different schedules even though they select the same values.
+//
+// Wall-clock times in a daylight-saving gap do not occur. Ambiguous
+// wall-clock times during fall-back depend on the minute and hour fields:
+// when either carries the star bit the schedule occurs at both instants
+// of the repeated wall time; when both are fixed it occurs once, at the
+// first (earlier) instant.
+//
+// Parse is deterministic: it validates grammar, limits and timezone
+// resolution, never reads the clock, and never checks that an occurrence
+// exists, so stored, historical and impossible schedules all parse.
+// Occurrence validation is explicit and anchored: ValidateAt and
+// NextAfter. Timezone names are resolved against the built-in catalog
+// (see TimezoneCatalogVersion), which bounds identifiers only; the
+// transition rules themselves come from the runtime timezone database.
+// Parse is therefore clock-independent but runtime timezone availability
+// dependent: a catalog name the runtime cannot load fails with
+// ErrTimezoneUnavailable.
+//
+// A Schedule is immutable, safe for concurrent use, and must be
+// constructed with Parse. The zero value and a nil *Schedule are
+// invalid: every method panics on a nil or zero receiver. On a valid
+// receiver, Equal(nil) returns false. Store the expression and timezone
+// (Schedule.Expression and Schedule.Timezone) and re-Parse on load; the
+// canonical form is an identity key, not a storage format.
+package wallcron
+
+import (
+	"fmt"
+	"strings"
+	"time"
+)
+
+const (
+	// DefaultTimezone applies when no timezone is supplied.
+	DefaultTimezone = "UTC"
+	// MaxExpressionLength bounds the whitespace-normalized expression,
+	// in bytes. It does not bound raw input work: services accepting
+	// untrusted input should bound raw size at their transport layer.
+	MaxExpressionLength = 256
+	// MaxTimezoneLength bounds the trimmed timezone name, in bytes.
+	MaxTimezoneLength = 64
+	// MaxStep bounds step values. It is a dialect restriction of this
+	// grammar, not a scheduling limit.
+	MaxStep = 10000
+)
+
+// nextHorizonDays bounds the search for an occurrence. Under the
+// star/AND day rule a schedule can pin a single calendar date to a single
+// weekday (for example February 29 on a Sunday, "0 0 29 2 */7"), whose
+// longest gap is forty years (2088 to 2128, across the non-leap century
+// year 2100); sparser-looking stepped forms only add occurrences on top
+// of such a singleton, so forty years is the longest date-predicate gap.
+// A daylight-saving gap can also swallow an occurrence, pushing the next
+// one a further gap out. Four hundred years is one full Gregorian cycle,
+// so the search window contains every calendar date/weekday combination
+// at least once; the day walk is bounded by the days in the selected
+// months over that span. Any 400 consecutive years contain exactly 97
+// leap days, hence 400*365+97 = 146097 days (an exact number of weeks).
+// The count is a civil-arithmetic constant, not derived from
+// time.Time.Sub: a time.Duration saturates at roughly 292 years, so
+// subtracting dates 400 years apart silently yields 106751 days.
+const nextHorizonDays = 146097
+
+var descriptors = map[string]string{
+	"@yearly":   "0 0 1 1 *",
+	"@annually": "0 0 1 1 *",
+	"@monthly":  "0 0 1 * *",
+	"@weekly":   "0 0 * * 0",
+	"@daily":    "0 0 * * *",
+	"@midnight": "0 0 * * *",
+	"@hourly":   "0 * * * *",
+}
+
+type fieldSpec struct {
+	name string
+	min  int
+	// max is the largest canonical value: "*" and a single value with
+	// a step expand up to it.
+	max int
+	// inputMax is the largest explicit token accepted. It exceeds max
+	// only for day-of-week, where 7 is an alias spelling of Sunday
+	// (0): ranges treat it positionally, as the day after Saturday,
+	// so "5-7" is Friday through Sunday and "7-7" is Sunday alone,
+	// while expansion canonicalizes it to 0.
+	inputMax int
+	names    map[string]int
+	// aliases maps an accepted input value to its canonical value
+	// (day-of-week 7 to Sunday 0).
+	aliases map[int]int
+}
+
+var monthNames = map[string]int{
+	"jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
+	"jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12,
+}
+
+var weekdayNames = map[string]int{
+	"sun": 0, "mon": 1, "tue": 2, "wed": 3, "thu": 4, "fri": 5, "sat": 6,
+}
+
+// Field indexes, in cron expression order.
+const (
+	minuteField = iota
+	hourField
+	dayOfMonthField
+	monthField
+	dayOfWeekField
+)
+
+var fieldSpecs = []fieldSpec{
+	{name: "minute", min: 0, max: 59, inputMax: 59},
+	{name: "hour", min: 0, max: 23, inputMax: 23},
+	{name: "day-of-month", min: 1, max: 31, inputMax: 31},
+	{name: "month", min: 1, max: 12, inputMax: 12, names: monthNames},
+	{
+		name: "day-of-week", min: 0, max: 6, inputMax: 7,
+		names: weekdayNames, aliases: map[int]int{7: 0},
+	},
+}
+
+// parsedField is one cron field expanded to its canonical value set
+// (day-of-week 7 is stored as Sunday 0). star reports whether the field
+// carries the cron star bit: following Vixie cron, a field whose first
+// character is "*" carries it, including stepped forms such as "*/2"
+// (whose value set still restricts matching) and lists starting with a
+// star item such as "*/2,15"; a star item later in a list ("15,*/2")
+// does not. The bit decides the day-of-month/day-of-week AND/OR rule
+// and, for the minute and hour fields, fall-back behavior (see
+// foldMode).
+type parsedField struct {
+	values []int
+	// mask has bit v set for each value v, for O(1) matching in Next.
+	mask uint64
+	star bool
+}
+
+// Schedule is a parsed cron schedule. It is opaque and immutable; the
+// zero value is invalid and every method panics on a nil or zero
+// receiver; on a valid receiver, Equal(nil) returns false. Construct
+// schedules with Parse.
+type Schedule struct {
+	expression string
+	canonical  string
+	timezone   string
+	location   *time.Location
+	fields     []parsedField
+}
+
+// mustValid panics on a nil or zero Schedule. A silently empty schedule
+// disabling a production job is the worse failure; construction is
+// always through Parse.
+func (s *Schedule) mustValid() {
+	if s == nil || s.location == nil || len(s.fields) != len(fieldSpecs) {
+		panic("wallcron: use of nil or zero Schedule; construct schedules with Parse")
+	}
+}
+
+// Parse validates a cron expression and timezone and returns the
+// schedule. The expression is trimmed with internal whitespace collapsed
+// to single spaces (token spelling, case and descriptors are preserved);
+// an empty timezone becomes UTC. The timezone is resolved against the
+// catalog: any-case names and aliases canonicalize, names outside the
+// catalog are rejected with ErrInvalidTimezone even if the runtime could
+// load them, and a catalog name the runtime cannot load fails with
+// ErrTimezoneUnavailable.
+//
+// Parse never reads the clock and never checks occurrence, so stored,
+// historical and impossible schedules (February 30, an hour that always
+// falls in a gap) all parse. Use ValidateAt or NextAfter for the
+// explicit, anchored occurrence check at an input-validation boundary.
+func Parse(expression, timezone string) (*Schedule, error) {
+	normalized, parsed, err := parseExpression(expression)
+	if err != nil {
+		return nil, err
+	}
+
+	zone, location, err := resolveTimezone(timezone)
+	if err != nil {
+		return nil, err
+	}
+
+	return &Schedule{
+		expression: normalized,
+		canonical:  canonicalString(parsed, zone),
+		timezone:   zone,
+		location:   location,
+		fields:     parsed,
+	}, nil
+}
+
+// parseExpression validates and expands a cron expression without
+// resolving a timezone, so identity (Canonical) can be computed from
+// the catalog alone, without runtime timezone data.
+func parseExpression(expression string) (string, []parsedField, error) {
+	normalized := strings.Join(strings.Fields(expression), " ")
+	if normalized == "" {
+		return "", nil, fmt.Errorf("%w: cron expression is required", ErrInvalidExpression)
+	}
+	if len(normalized) > MaxExpressionLength {
+		return "", nil, fmt.Errorf("%w: cron expression exceeds %d bytes after whitespace normalization", ErrInvalidExpression, MaxExpressionLength)
+	}
+	upper := strings.ToUpper(normalized)
+	if strings.HasPrefix(upper, "TZ=") || strings.HasPrefix(upper, "CRON_TZ=") {
+		return "", nil, fmt.Errorf("%w: cron expression must not contain a TZ= or CRON_TZ= prefix; use the timezone argument", ErrInvalidExpression)
+	}
+	if strings.HasPrefix(upper, "@EVERY") {
+		return "", nil, fmt.Errorf("%w: @every is not supported; use a five-field cron expression or a descriptor such as @daily", ErrInvalidExpression)
+	}
+
+	expanded := normalized
+	if strings.HasPrefix(normalized, "@") {
+		descriptor, ok := descriptors[normalized]
+		if !ok {
+			return "", nil, fmt.Errorf("%w: invalid cron expression %q: unrecognized descriptor", ErrInvalidExpression, normalized)
+		}
+		expanded = descriptor
+	}
+	fields := strings.Fields(expanded)
+	if len(fields) != len(fieldSpecs) {
+		return "", nil, fmt.Errorf("%w: cron expression must have exactly five fields (minute hour day-of-month month day-of-week)", ErrInvalidExpression)
+	}
+	parsed := make([]parsedField, len(fields))
+	for i, field := range fields {
+		fieldValues, err := parseField(field, fieldSpecs[i])
+		if err != nil {
+			return "", nil, fmt.Errorf("%w: invalid cron expression %q: %v", ErrInvalidExpression, normalized, err) //nolint:errorlint // exactly one sentinel is the contract
+		}
+		parsed[i] = fieldValues
+	}
+	return normalized, parsed, nil
+}
+
+// ValidateAt reports ErrNoOccurrence if the schedule has no occurrence
+// strictly after after within the search horizon. The zero instant is
+// reserved as the absence sentinel and is not a supported occurrence.
+// It is the explicit input-validation boundary: Parse accepts impossible schedules, so a
+// caller accepting new schedules validates them anchored at its own
+// reference time.
+func (s *Schedule) ValidateAt(after time.Time) error {
+	s.mustValid()
+	if s.Next(after).IsZero() {
+		return s.noOccurrenceError(after)
+	}
+	return nil
+}
+
+// NextAfter parses the schedule and returns the first occurrence strictly
+// after after, in UTC. It errors with ErrNoOccurrence when the schedule
+// has no occurrence within the search horizon, so callers never format a
+// zero time as a scheduled instant.
+func NextAfter(expression, timezone string, after time.Time) (time.Time, error) {
+	schedule, err := Parse(expression, timezone)
+	if err != nil {
+		return time.Time{}, err
+	}
+	next := schedule.Next(after)
+	if next.IsZero() {
+		return time.Time{}, schedule.noOccurrenceError(after)
+	}
+	return next, nil
+}
+
+func (s *Schedule) noOccurrenceError(after time.Time) error {
+	return fmt.Errorf("%w: cron expression %q has no occurrence after %s in timezone %s; check the scheduled time as well as the day-of-month and month fields",
+		ErrNoOccurrence, s.expression, after.Format(time.RFC3339), s.timezone)
+}
+
+// Expression returns the whitespace-normalized cron expression as
+// supplied: token spelling, case and descriptors are preserved
+// ("@daily" stays "@daily", "mon" stays "mon"). Semantic normalization
+// lives only in Canonical.
+func (s *Schedule) Expression() string {
+	s.mustValid()
+	return s.expression
+}
+
+// Timezone returns the canonical catalog timezone name; it is never
+// empty.
+func (s *Schedule) Timezone() string {
+	s.mustValid()
+	return s.timezone
+}
+
+// Location returns the runtime location for the schedule's canonical
+// timezone, as loaded at Parse time.
+func (s *Schedule) Location() *time.Location {
+	s.mustValid()
+	return s.location
+}
+
+// String returns "<expression> @ <timezone>" for diagnostics. It is not
+// a serialization format and carries no stability promise.
+func (s *Schedule) String() string {
+	s.mustValid()
+	return s.expression + " @ " + s.timezone
+}
+
+// Equal reports whether two schedules have the same canonical form:
+// the same reduced calendar predicate, canonical timezone name and fold
+// mode. Equal schedules occur identically under the same runtime
+// timezone rules; the converse is false (see Canonical). Equal(nil)
+// returns false; a zero other panics, as does a nil or zero receiver.
+func (s *Schedule) Equal(other *Schedule) bool {
+	s.mustValid()
+	if other == nil {
+		return false
+	}
+	other.mustValid()
+	return s.canonical == other.canonical
+}

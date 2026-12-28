@@ -1,0 +1,122 @@
+package wallcron_test
+
+import (
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/hitesh22rana/wallcron"
+)
+
+// BenchmarkWorstCases covers schedules whose occurrence search walks the
+// full horizon or a long gap: an hour that falls in a daylight-saving
+// gap every year, a leap day pinned to a weekday across a non-leap
+// century, a date that never exists, and dense schedules. Parse is
+// benchmarked separately from the anchored search: Parse never checks
+// occurrence, so its cost is grammar plus timezone resolution only.
+// Report allocations with -benchmem.
+func BenchmarkWorstCases(b *testing.B) {
+	utc := time.UTC
+	cases := []struct {
+		name       string
+		expression string
+		timezone   string
+		after      time.Time
+		// wantNoOccurrence marks the never-occurring cases, whose
+		// anchored searches walk the full horizon.
+		wantNoOccurrence bool
+	}{
+		{
+			// The first Sunday of October is when Australia/Sydney
+			// springs forward 02:00 to 03:00, so hour 2 never occurs
+			// on a matching day and the search walks all 400 years.
+			name:             "all-gap hour Sydney",
+			expression:       "* 2 1-7 10 */7",
+			timezone:         "Australia/Sydney",
+			after:            time.Date(2026, 1, 1, 0, 0, 0, 0, utc),
+			wantNoOccurrence: true,
+		},
+		{
+			name:       "leap day Sunday across non-leap century",
+			expression: "0 0 29 2 */7",
+			timezone:   "UTC",
+			after:      time.Date(2088, 2, 29, 0, 0, 0, 0, utc),
+		},
+		{
+			name:             "never occurring April 31",
+			expression:       "0 0 31 4 *",
+			timezone:         "UTC",
+			after:            time.Date(2026, 1, 1, 0, 0, 0, 0, utc),
+			wantNoOccurrence: true,
+		},
+		{
+			name:       "dense every minute",
+			expression: "* * * * *",
+			timezone:   "UTC",
+			after:      time.Date(2026, 1, 1, 0, 0, 0, 0, utc),
+		},
+		{
+			name:       "dense every minute late in day",
+			expression: "* * * * *",
+			timezone:   "America/New_York",
+			after:      time.Date(2026, 1, 1, 23, 59, 0, 0, utc),
+		},
+		{
+			name:       "hourly across fall-back fold",
+			expression: "0 * * * *",
+			timezone:   "America/New_York",
+			after:      time.Date(2026, 11, 1, 4, 0, 0, 0, utc),
+		},
+		{
+			name:       "Winnipeg midnight",
+			expression: "0 0 * * *",
+			timezone:   "America/Winnipeg",
+			after:      time.Date(2026, 3, 8, 6, 0, 0, 0, utc),
+		},
+		{
+			// Near the normalized length cap: a long duplicate
+			// minute list is the worst parse input the grammar
+			// accepts, whatever the value set collapses to.
+			name:       "long minute list near length cap",
+			expression: strings.Repeat("0,", 123) + "0 * * * *",
+			timezone:   "UTC",
+			after:      time.Date(2026, 1, 1, 0, 0, 0, 0, utc),
+		},
+		{
+			// Historical sub-minute offset (Europe/Paris before 1911).
+			name:       "historical offset Paris 1890",
+			expression: "0 0 * * *",
+			timezone:   "Europe/Paris",
+			after:      time.Date(1890, 1, 1, 0, 0, 0, 0, utc),
+		},
+	}
+	for _, tc := range cases {
+		b.Run("Parse/"+tc.name, func(b *testing.B) {
+			for i := 0; i < b.N; i++ {
+				if _, err := wallcron.Parse(tc.expression, tc.timezone); err != nil {
+					b.Fatalf("Parse(%q, %q): %v", tc.expression, tc.timezone, err)
+				}
+			}
+		})
+		b.Run("Canonical/"+tc.name, func(b *testing.B) {
+			for i := 0; i < b.N; i++ {
+				if _, err := wallcron.Canonical(tc.expression, tc.timezone); err != nil {
+					b.Fatalf("Canonical(%q, %q): %v", tc.expression, tc.timezone, err)
+				}
+			}
+		})
+		b.Run("NextAfter/"+tc.name, func(b *testing.B) {
+			for i := 0; i < b.N; i++ {
+				_, err := wallcron.NextAfter(tc.expression, tc.timezone, tc.after)
+				if tc.wantNoOccurrence {
+					if !errors.Is(err, wallcron.ErrNoOccurrence) {
+						b.Fatalf("NextAfter(%q, %q) error = %v, want ErrNoOccurrence", tc.expression, tc.timezone, err)
+					}
+				} else if err != nil {
+					b.Fatalf("NextAfter(%q, %q): %v", tc.expression, tc.timezone, err)
+				}
+			}
+		})
+	}
+}
