@@ -1,0 +1,250 @@
+package wallcron
+
+import (
+	"fmt"
+	"time"
+)
+
+// FoldPolicy selects which instant or instants of an ambiguous
+// wall-clock time (a fall-back fold, where the same local time occurs
+// more than once) are occurrences of a schedule.
+type FoldPolicy int
+
+const (
+	// FoldDefault is the star-bit rule: both instants when the minute
+	// or hour field carries the star bit, the first instant only when
+	// both fields are fixed. It is the zero value and the behavior
+	// of Parse.
+	FoldDefault FoldPolicy = iota
+	// FoldFirst makes only the first (earliest) instant of an
+	// ambiguous wall time an occurrence, whatever the fields say.
+	FoldFirst
+	// FoldSecond makes only the second instant of an ambiguous wall
+	// time an occurrence. A wall time that occurs once is unaffected.
+	FoldSecond
+	// FoldBoth makes every instant of an ambiguous wall time an
+	// occurrence, whatever the fields say.
+	FoldBoth
+)
+
+// String returns the serialized name of the policy: "default",
+// "first", "second" or "both". An out-of-range value renders as
+// "FoldPolicy(n)".
+func (p FoldPolicy) String() string {
+	switch p {
+	case FoldDefault:
+		return "default"
+	case FoldFirst:
+		return "first"
+	case FoldSecond:
+		return "second"
+	case FoldBoth:
+		return "both"
+	default:
+		return fmt.Sprintf("FoldPolicy(%d)", int(p))
+	}
+}
+
+// GapPolicy selects what happens to a wall-clock time that does not
+// exist because clocks spring forward over it (a daylight-saving
+// gap, up to a whole skipped day).
+type GapPolicy int
+
+const (
+	// GapSkip makes a nonexistent wall time not an occurrence that
+	// day. It is the zero value and the behavior of Parse.
+	GapSkip GapPolicy = iota
+	// GapShiftForward moves a nonexistent wall time forward by the
+	// length of the gap: 02:30 in a one-hour gap occurs at 03:30
+	// local time after the transition, preserving how far into the
+	// gap the wall time fell. A wall time on a fully skipped day
+	// occurs at the same local time the next day.
+	GapShiftForward
+	// GapShiftBackward moves a nonexistent wall time backward by the
+	// length of the gap: 02:30 in a one-hour gap occurs at 01:30
+	// local time before the transition. A wall time on a fully
+	// skipped day occurs at the same local time the previous day.
+	GapShiftBackward
+)
+
+// String returns the serialized name of the policy: "skip",
+// "shift-forward" or "shift-backward". An out-of-range value renders
+// as "GapPolicy(n)".
+func (p GapPolicy) String() string {
+	switch p {
+	case GapSkip:
+		return "skip"
+	case GapShiftForward:
+		return "shift-forward"
+	case GapShiftBackward:
+		return "shift-backward"
+	default:
+		return fmt.Sprintf("GapPolicy(%d)", int(p))
+	}
+}
+
+// Options carries the fold and gap policies of a schedule. The zero
+// Options is exactly the behavior of Parse: FoldDefault and GapSkip.
+type Options struct {
+	Fold FoldPolicy
+	Gap  GapPolicy
+}
+
+// validate reports ErrInvalidOptions for an out-of-range policy value.
+func (o Options) validate() error {
+	if o.Fold < FoldDefault || o.Fold > FoldBoth {
+		return fmt.Errorf("%w: unknown fold policy %d", ErrInvalidOptions, int(o.Fold))
+	}
+	if o.Gap < GapSkip || o.Gap > GapShiftBackward {
+		return fmt.Errorf("%w: unknown gap policy %d", ErrInvalidOptions, int(o.Gap))
+	}
+	return nil
+}
+
+// ParseWithOptions is Parse with explicit fold and gap policies. The
+// policies are part of the schedule: they decide Next, Prev, NextN,
+// Between and Matches, they join the canonical identity (see
+// CanonicalWithOptions), and they round-trip through MarshalJSON and
+// MarshalText. An out-of-range policy value fails with
+// ErrInvalidOptions, checked before the expression and timezone.
+func ParseWithOptions(expression, timezone string, options Options) (*Schedule, error) {
+	if err := options.validate(); err != nil {
+		return nil, err
+	}
+	normalized, parsed, err := parseExpression(expression)
+	if err != nil {
+		return nil, err
+	}
+	zone, location, err := resolveTimezone(timezone)
+	if err != nil {
+		return nil, err
+	}
+	return &Schedule{
+		expression: normalized,
+		canonical:  canonicalString(parsed, zone, options),
+		timezone:   zone,
+		location:   location,
+		fields:     parsed,
+		options:    options,
+		selection:  options.selection(parsed),
+	}, nil
+}
+
+// Options returns the fold and gap policies the schedule was parsed
+// with, as supplied: an explicit FoldFirst on a fixed-field schedule
+// reports FoldFirst even though it fires like FoldDefault there.
+// Storing Expression, Timezone and Options and re-parsing with
+// ParseWithOptions reproduces the schedule exactly.
+func (s *Schedule) Options() Options {
+	s.mustValid()
+	return s.options
+}
+
+// NextAfterWithOptions is NextAfter with explicit fold and gap
+// policies: it parses with ParseWithOptions and returns the first
+// occurrence strictly after after, in UTC, or ErrNoOccurrence.
+func NextAfterWithOptions(expression, timezone string, options Options, after time.Time) (time.Time, error) {
+	schedule, err := ParseWithOptions(expression, timezone, options)
+	if err != nil {
+		return time.Time{}, err
+	}
+	next := schedule.Next(after)
+	if next.IsZero() {
+		return time.Time{}, schedule.noOccurrenceError(after)
+	}
+	return next, nil
+}
+
+// PrevBeforeWithOptions is PrevBefore with explicit fold and gap
+// policies: it parses with ParseWithOptions and returns the last
+// occurrence strictly before before, in UTC, or ErrNoOccurrence.
+func PrevBeforeWithOptions(expression, timezone string, options Options, before time.Time) (time.Time, error) {
+	schedule, err := ParseWithOptions(expression, timezone, options)
+	if err != nil {
+		return time.Time{}, err
+	}
+	prev := schedule.Prev(before)
+	if prev.IsZero() {
+		return time.Time{}, schedule.noPrevOccurrenceError(before)
+	}
+	return prev, nil
+}
+
+// foldSelection is the effective fold behavior of a schedule after
+// resolving FoldDefault against the minute and hour star bits.
+type foldSelection int
+
+const (
+	foldFirstOnly foldSelection = iota
+	foldSecondOnly
+	foldEvery
+)
+
+// selection resolves the fold policy against the fields: an explicit
+// policy wins, FoldDefault follows the star-bit rule.
+func (o Options) selection(fields []parsedField) foldSelection {
+	switch o.Fold {
+	case FoldFirst:
+		return foldFirstOnly
+	case FoldSecond:
+		return foldSecondOnly
+	case FoldBoth:
+		return foldEvery
+	case FoldDefault:
+		if firesBothFolds(fields) {
+			return foldEvery
+		}
+		return foldFirstOnly
+	}
+	// Out-of-range values are rejected by validate at construction;
+	// treat any that reach here as FoldDefault.
+	if firesBothFolds(fields) {
+		return foldEvery
+	}
+	return foldFirstOnly
+}
+
+// textSuffix renders the non-default policies for the text form, in
+// fold then gap order, each preceded by a space. Default policies
+// render nothing, so a default schedule keeps the plain
+// "<expression> @ <timezone>" form.
+func (o Options) textSuffix() string {
+	suffix := ""
+	if o.Fold != FoldDefault {
+		suffix += " fold=" + o.Fold.String()
+	}
+	if o.Gap != GapSkip {
+		suffix += " gap=" + o.Gap.String()
+	}
+	return suffix
+}
+
+// parseFoldPolicy resolves a serialized fold policy name.
+func parseFoldPolicy(name string) (FoldPolicy, bool) {
+	switch name {
+	case "default":
+		return FoldDefault, true
+	case "first":
+		return FoldFirst, true
+	case "second":
+		return FoldSecond, true
+	case "both":
+		return FoldBoth, true
+	default:
+		return FoldDefault, false
+	}
+}
+
+// parseGapPolicy resolves a serialized gap policy name.
+func parseGapPolicy(name string) (GapPolicy, bool) {
+	switch name {
+	case "skip":
+		return GapSkip, true
+	case "shift-forward":
+		return GapShiftForward, true
+	case "shift-backward":
+		return GapShiftBackward, true
+	default:
+		return GapSkip, false
+	}
+}

@@ -15,12 +15,21 @@ catalog versions are listed explicitly.
   (method and package level, `wc1:` versioned), `Equal`,
   `CanonicalTimezone`, `Timezones`, `TimezoneCatalogVersion`, and
   `MarshalJSON`/`UnmarshalJSON`/`MarshalText`/`UnmarshalText`
-  serialization as expression plus timezone (JSON object or
-  `<expression> @ <timezone>` text), strict in structure and loading
-  through `Parse`.
-- Five sentinel errors: `ErrInvalidExpression`, `ErrInvalidTimezone`,
-  `ErrTimezoneUnavailable`, `ErrNoOccurrence`, `ErrInvalidSchedule`.
-  Every error returned by the package wraps exactly one.
+  serialization as expression plus timezone plus non-default policies
+  (JSON object or `<expression> @ <timezone>` text), strict in
+  structure and loading through `ParseWithOptions`.
+- Fold and gap policy options: `ParseWithOptions` with `Options`,
+  `FoldPolicy` (`FoldDefault`, `FoldFirst`, `FoldSecond`, `FoldBoth`)
+  and `GapPolicy` (`GapSkip`, `GapShiftForward`, `GapShiftBackward`),
+  plus `CanonicalWithOptions`, `NextAfterWithOptions`,
+  `PrevBeforeWithOptions` and `Schedule.Options`. Policies join the
+  canonical identity outside UTC and round-trip through serialization
+  (JSON fold/gap fields, text suffixes); default schedules keep their
+  exact `wc1` strings and plain serialized form.
+- Six sentinel errors: `ErrInvalidExpression`, `ErrInvalidTimezone`,
+  `ErrTimezoneUnavailable`, `ErrNoOccurrence`, `ErrInvalidSchedule`,
+  `ErrInvalidOptions`. Every error returned by the package wraps
+  exactly one.
 - Package-level `Canonical`, `CanonicalTimezone` and `Timezones`
   resolve against the catalog only and never load runtime timezone
   rules; operations that load runtime rules (`Parse`, `NextAfter`,

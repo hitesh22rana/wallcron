@@ -19,11 +19,15 @@
 // property of the first character of the field, so "*/5,0" and "0,*/5"
 // are different schedules even though they select the same values.
 //
-// Wall-clock times in a daylight-saving gap do not occur. Ambiguous
-// wall-clock times during fall-back depend on the minute and hour fields:
-// when either carries the star bit the schedule occurs at both instants
-// of the repeated wall time; when both are fixed it occurs once, at the
-// first (earlier) instant.
+// By default, wall-clock times in a daylight-saving gap do not occur,
+// and ambiguous wall-clock times during fall-back depend on the minute
+// and hour fields: when either carries the star bit the schedule occurs
+// at both instants of the repeated wall time; when both are fixed it
+// occurs once, at the first (earlier) instant. ParseWithOptions selects
+// explicit fold and gap policies instead (first, second or both fold
+// instants; skip a gap wall time or shift it forward or backward by the
+// length of the gap), and the policies join the canonical identity and
+// the serialized form.
 //
 // Parse is deterministic: it validates grammar, limits and timezone
 // resolution, never reads the clock, and never checks that an occurrence
@@ -43,14 +47,16 @@
 // A Schedule is immutable after construction, safe for concurrent
 // use, and must be constructed with Parse or loaded with
 // UnmarshalJSON or
-// UnmarshalText. The zero value and a nil *Schedule are invalid:
+// UnmarshalText, or ParseWithOptions for explicit fold and gap
+// policies. The zero value and a nil *Schedule are invalid:
 // every method panics on a nil or zero receiver, except the
 // unmarshal methods, which populate a zero receiver. On a valid
 // receiver, Equal(nil) returns false. Do not unmarshal into a
 // Schedule concurrently with using it. A Schedule marshals as its
 // expression and timezone (JSON object or "<expression> @
-// <timezone>" text) and loads back through Parse; the canonical
-// form is an identity key, not a storage format.
+// <timezone>" text, with fold and gap policy fields or suffixes when
+// they are not the defaults) and loads back through ParseWithOptions;
+// the canonical form is an identity key, not a storage format.
 package wallcron
 
 import (
@@ -168,21 +174,23 @@ type parsedField struct {
 // use); the zero value is invalid and every method panics on a nil or zero
 // receiver, except UnmarshalJSON and UnmarshalText, which populate a
 // zero receiver; on a valid receiver, Equal(nil) returns false.
-// Construct schedules with Parse or by unmarshaling.
+// Construct schedules with Parse, ParseWithOptions or by unmarshaling.
 type Schedule struct {
 	expression string
 	canonical  string
 	timezone   string
 	location   *time.Location
 	fields     []parsedField
+	options    Options
+	selection  foldSelection
 }
 
 // mustValid panics on a nil or zero Schedule. A silently empty schedule
 // disabling a production job is the worse failure; construction is
-// always through Parse.
+// always through Parse, ParseWithOptions or unmarshaling.
 func (s *Schedule) mustValid() {
 	if s == nil || s.location == nil || len(s.fields) != len(fieldSpecs) {
-		panic("wallcron: use of nil or zero Schedule; construct schedules with Parse or unmarshal into a zero Schedule")
+		panic("wallcron: use of nil or zero Schedule; construct schedules with Parse or ParseWithOptions, or unmarshal into a zero Schedule")
 	}
 }
 
@@ -200,23 +208,7 @@ func (s *Schedule) mustValid() {
 // falls in a gap) all parse. Use ValidateAt or NextAfter for the
 // explicit, anchored occurrence check at an input-validation boundary.
 func Parse(expression, timezone string) (*Schedule, error) {
-	normalized, parsed, err := parseExpression(expression)
-	if err != nil {
-		return nil, err
-	}
-
-	zone, location, err := resolveTimezone(timezone)
-	if err != nil {
-		return nil, err
-	}
-
-	return &Schedule{
-		expression: normalized,
-		canonical:  canonicalString(parsed, zone),
-		timezone:   zone,
-		location:   location,
-		fields:     parsed,
-	}, nil
+	return ParseWithOptions(expression, timezone, Options{})
 }
 
 // parseExpression validates and expands a cron expression without
@@ -340,15 +332,17 @@ func (s *Schedule) Location() *time.Location {
 }
 
 // String returns "<expression> @ <timezone>", the same form
-// MarshalText produces, for diagnostics and text storage.
+// MarshalText produces, for diagnostics and text storage. A schedule
+// with non-default fold or gap policies appends them, for example
+// "30 2 * * * @ America/New_York fold=second gap=shift-forward".
 func (s *Schedule) String() string {
 	s.mustValid()
-	return s.expression + " @ " + s.timezone
+	return s.expression + " @ " + s.timezone + s.options.textSuffix()
 }
 
 // Equal reports whether two schedules have the same canonical form:
-// the same reduced calendar predicate, canonical timezone name and fold
-// mode. Equal schedules occur identically under the same runtime
+// the same reduced calendar predicate, canonical timezone name, fold
+// mode and gap policy. Equal schedules occur identically under the same runtime
 // timezone rules; the converse is false (see Canonical). Equal(nil)
 // returns false; a zero other panics, as does a nil or zero receiver.
 func (s *Schedule) Equal(other *Schedule) bool {

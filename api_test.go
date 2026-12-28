@@ -78,6 +78,7 @@ func TestZeroAndNilSchedulePanic(t *testing.T) {
 			"Location":    func() { _ = schedule.Location() },
 			"String":      func() { _ = schedule.String() },
 			"Canonical":   func() { _ = schedule.Canonical() },
+			"Options":     func() { _ = schedule.Options() },
 			"Equal":       func() { _ = schedule.Equal(valid) },
 			"MarshalJSON": func() { _, _ = schedule.MarshalJSON() }, //nolint:errcheck // panic expected before any error return
 			"MarshalText": func() { _, _ = schedule.MarshalText() }, //nolint:errcheck // panic expected before any error return
@@ -173,7 +174,7 @@ func TestUTCFoldModeEqualityException(t *testing.T) {
 
 // TestImpossiblePredicateCollapse pins the calendar-impossible
 // reduction: a day predicate matching no date reduces to a single empty
-// form per canonical timezone regardless of minute, hour and fold mode,
+// form per canonical timezone regardless of minute, hour, fold mode and gap policy,
 // while an all-gap satisfiable predicate is retained and compares
 // distinct from the empty form and from other predicates.
 func TestImpossiblePredicateCollapse(t *testing.T) {

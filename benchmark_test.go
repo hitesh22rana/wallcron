@@ -23,6 +23,7 @@ func BenchmarkWorstCases(b *testing.B) {
 		expression string
 		timezone   string
 		after      time.Time
+		options    wallcron.Options
 		// wantNoOccurrence marks the never-occurring cases, whose
 		// anchored searches walk the full horizon.
 		wantNoOccurrence bool
@@ -36,6 +37,22 @@ func BenchmarkWorstCases(b *testing.B) {
 			timezone:         "Australia/Sydney",
 			after:            time.Date(2026, 1, 1, 0, 0, 0, 0, utc),
 			wantNoOccurrence: true,
+		},
+		{
+			// The same all-gap hour shifted forward occurs on the
+			// first Sunday of October instead of walking the horizon.
+			name:       "all-gap hour Sydney shift-forward",
+			expression: "* 2 1-7 10 */7",
+			timezone:   "Australia/Sydney",
+			after:      time.Date(2026, 1, 1, 0, 0, 0, 0, utc),
+			options:    wallcron.Options{Gap: wallcron.GapShiftForward},
+		},
+		{
+			name:       "hourly fold-second across fall-back",
+			expression: "0 * * * *",
+			timezone:   "America/New_York",
+			after:      time.Date(2026, 11, 1, 4, 0, 0, 0, utc),
+			options:    wallcron.Options{Fold: wallcron.FoldSecond},
 		},
 		{
 			name:       "leap day Sunday across non-leap century",
@@ -61,6 +78,15 @@ func BenchmarkWorstCases(b *testing.B) {
 			expression: "* * * * *",
 			timezone:   "America/New_York",
 			after:      time.Date(2026, 1, 1, 23, 59, 0, 0, utc),
+		},
+		{
+			// Anchored inside the spring-forward transition, the
+			// search scans a multi-segment date combination by
+			// combination.
+			name:       "dense every minute across spring-forward",
+			expression: "* * * * *",
+			timezone:   "America/New_York",
+			after:      time.Date(2026, 3, 8, 6, 59, 0, 0, utc),
 		},
 		{
 			name:       "hourly across fall-back fold",
@@ -94,14 +120,14 @@ func BenchmarkWorstCases(b *testing.B) {
 	for _, tc := range cases {
 		b.Run("Parse/"+tc.name, func(b *testing.B) {
 			for i := 0; i < b.N; i++ {
-				if _, err := wallcron.Parse(tc.expression, tc.timezone); err != nil {
+				if _, err := wallcron.ParseWithOptions(tc.expression, tc.timezone, tc.options); err != nil {
 					b.Fatalf("Parse(%q, %q): %v", tc.expression, tc.timezone, err)
 				}
 			}
 		})
 		b.Run("Canonical/"+tc.name, func(b *testing.B) {
 			for i := 0; i < b.N; i++ {
-				if _, err := wallcron.Canonical(tc.expression, tc.timezone); err != nil {
+				if _, err := wallcron.CanonicalWithOptions(tc.expression, tc.timezone, tc.options); err != nil {
 					b.Fatalf("Canonical(%q, %q): %v", tc.expression, tc.timezone, err)
 				}
 			}
@@ -112,11 +138,11 @@ func BenchmarkWorstCases(b *testing.B) {
 				// only the calendar-impossible case is guaranteed
 				// no occurrence in reverse; either outcome is a
 				// valid benchmark result here.
-				_, _ = wallcron.PrevBefore(tc.expression, tc.timezone, tc.after) //nolint:errcheck // either outcome is valid, see above
+				_, _ = wallcron.PrevBeforeWithOptions(tc.expression, tc.timezone, tc.options, tc.after) //nolint:errcheck // either outcome is valid, see above
 			}
 		})
 		b.Run("NextN/"+tc.name, func(b *testing.B) {
-			schedule, err := wallcron.Parse(tc.expression, tc.timezone)
+			schedule, err := wallcron.ParseWithOptions(tc.expression, tc.timezone, tc.options)
 			if err != nil {
 				b.Fatalf("Parse(%q, %q): %v", tc.expression, tc.timezone, err)
 			}
@@ -129,7 +155,7 @@ func BenchmarkWorstCases(b *testing.B) {
 			}
 		})
 		b.Run("Between/"+tc.name, func(b *testing.B) {
-			schedule, err := wallcron.Parse(tc.expression, tc.timezone)
+			schedule, err := wallcron.ParseWithOptions(tc.expression, tc.timezone, tc.options)
 			if err != nil {
 				b.Fatalf("Parse(%q, %q): %v", tc.expression, tc.timezone, err)
 			}
@@ -149,7 +175,7 @@ func BenchmarkWorstCases(b *testing.B) {
 		})
 		b.Run("NextAfter/"+tc.name, func(b *testing.B) {
 			for i := 0; i < b.N; i++ {
-				_, err := wallcron.NextAfter(tc.expression, tc.timezone, tc.after)
+				_, err := wallcron.NextAfterWithOptions(tc.expression, tc.timezone, tc.options, tc.after)
 				if tc.wantNoOccurrence {
 					if !errors.Is(err, wallcron.ErrNoOccurrence) {
 						b.Fatalf("NextAfter(%q, %q) error = %v, want ErrNoOccurrence", tc.expression, tc.timezone, err)
@@ -202,5 +228,32 @@ func BenchmarkTimezones(b *testing.B) {
 		if zones := wallcron.Timezones(); len(zones) != 343 {
 			b.Fatalf("Timezones() = %d names, want 343", len(zones))
 		}
+	}
+}
+
+// BenchmarkMatchesDense pins Matches cost for a dense schedule under
+// a gap-shift policy, where candidate wall times are derived from the
+// instant rather than enumerated. Report allocations with -benchmem.
+func BenchmarkMatchesDense(b *testing.B) {
+	for _, tc := range []struct {
+		name    string
+		options wallcron.Options
+	}{
+		{"gap-skip", wallcron.Options{}},
+		{"gap-shift-forward", wallcron.Options{Gap: wallcron.GapShiftForward}},
+		{"fold-second", wallcron.Options{Fold: wallcron.FoldSecond}},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			schedule, err := wallcron.ParseWithOptions("* * * * *", "America/New_York", tc.options)
+			if err != nil {
+				b.Fatal(err)
+			}
+			instant := time.Date(2026, time.March, 8, 7, 30, 0, 0, time.UTC)
+			for i := 0; i < b.N; i++ {
+				if !schedule.Matches(instant) {
+					b.Fatalf("Matches(%v) = false, want true", instant)
+				}
+			}
+		})
 	}
 }

@@ -12,7 +12,7 @@ import (
 // strings are equal (same library and catalog version).
 //
 // The normalized rule is the reduced calendar predicate plus the fold
-// mode: descriptors expanded, names and leading zeros resolved to sorted
+// mode and gap policy: descriptors expanded, names and leading zeros resolved to sorted
 // value sets, the day predicate reduced to the calendar dates it
 // matches, and the fall-back fold mode recorded. This is normalized
 // scheduling-rule equality, not "fires at the same instants": equal
@@ -20,16 +20,23 @@ import (
 // schedules that happen to fire identically can compare distinct. In
 // particular the timezone compares by canonical catalog name, not by
 // offset rules (Europe/Paris and Europe/Berlin compare distinct); the
-// fold mode is recorded outside UTC whether or not the zone ever folds a
-// selected wall time, with one pinned exception: in UTC, which never
+// fold mode and gap policy are recorded outside UTC whether or not the
+// zone ever folds or gaps a selected wall time, with one pinned
+// exception: in UTC, which never
 // folds, "0 * * * *" and "0 0-23 * * *" compare equal, while in
 // Asia/Kolkata and America/New_York they compare distinct; and a wall
 // time that always falls in a gap keeps its satisfiable predicate, so an
-// all-gap schedule compares distinct from a calendar-impossible one.
+// all-gap schedule compares distinct from a calendar-impossible one, and
+// a gap-shifted schedule compares distinct from the same expression
+// with GapSkip. Policies that fire identically to the default (an
+// explicit FoldFirst on fixed fields, FoldBoth on star fields) share
+// the default identity; in UTC, which neither folds nor gaps, every
+// policy normalizes away.
 //
 // Calendar-impossible schedules are the one collapse across time fields:
 // a day predicate matching no date reduces to a single empty form per
-// canonical timezone, regardless of minute, hour and fold mode, so
+// canonical timezone, regardless of minute, hour, fold mode and gap
+// policy, so
 // February 30 and April 31 compare equal in the same timezone.
 //
 // Stability: the wc1 encoding and normalization are stable; a future
@@ -37,7 +44,8 @@ import (
 // identity changes (a canonical name becoming an alias, or the reverse)
 // can still change a wc1 string and are called out in release notes.
 // Canonical strings are not parseable and are not a storage format;
-// store the marshaled form, or Expression and Timezone, instead.
+// store the marshaled form, or Expression, Timezone and Options,
+// instead.
 func (s *Schedule) Canonical() string {
 	s.mustValid()
 	return s.canonical
@@ -50,6 +58,20 @@ func (s *Schedule) Canonical() string {
 // a catalog timezone whose rules the runtime cannot load (where Parse
 // fails with ErrTimezoneUnavailable).
 func Canonical(expression, timezone string) (string, error) {
+	return CanonicalWithOptions(expression, timezone, Options{})
+}
+
+// CanonicalWithOptions is Canonical with explicit fold and gap
+// policies: the effective policies join the identity, so schedules
+// whose firing differs only in how they treat a fold or a gap compare
+// distinct outside UTC, while a policy that fires like the default
+// shares the default identity.
+// Like Canonical it consults the catalog only. An out-of-range policy
+// value fails with ErrInvalidOptions.
+func CanonicalWithOptions(expression, timezone string, options Options) (string, error) {
+	if err := options.validate(); err != nil {
+		return "", err
+	}
 	_, parsed, err := parseExpression(expression)
 	if err != nil {
 		return "", err
@@ -58,24 +80,25 @@ func Canonical(expression, timezone string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return canonicalString(parsed, zone), nil
+	return canonicalString(parsed, zone, options), nil
 }
 
 // canonicalString renders the full versioned identity key for parsed
 // fields in a canonical catalog timezone.
-func canonicalString(fields []parsedField, timezone string) string {
-	return "wc1:" + canonicalExpression(fields, timezone) + " @ " + timezone
+func canonicalString(fields []parsedField, timezone string, options Options) string {
+	return "wc1:" + canonicalExpression(fields, timezone, options) + " @ " + timezone
 }
 
 // maxDayOfMonth is the largest day-of-month that exists in each month in
 // some year (February counts leap years, so 29). Indexed by month-1.
 var maxDayOfMonth = []int{31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31}
 
-// canonicalExpression renders the schedule's wall-clock predicate and
-// fall-back fold mode in a normalized form: minute, hour and month as
+// canonicalExpression renders the schedule's wall-clock predicate,
+// effective fold mode and gap policy in a normalized form: minute, hour and month as
 // sorted value sets (so respellings such as @daily vs "0 0 * * *", MON
 // vs 1, SUN vs 7, leading zeros and reordered lists compare equal), a
-// trailing fold-mode token, and the day-of-month/day-of-week predicate
+// trailing fold-mode token (plus a gap token for a shift policy), and
+// the day-of-month/day-of-week predicate
 // reduced to a representative that depends only on which calendar dates
 // match. The fold mode is part of the schedule's firing instants, not
 // just its spelling: "0 * * * *" fires at both instants of an ambiguous
@@ -111,17 +134,19 @@ var maxDayOfMonth = []int{31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31}
 //   - A day predicate that matches no date at all (AND mode with a
 //     day-of-month set existing in none of the selected months, such as
 //     "31 4 *" or "31 4 */2") renders as "never", whatever the time
-//     fields and fold mode say: it has no firing instants either way.
+//     fields, fold mode and gap policy say: it has no firing instants
+//     either way.
 //
 // Covering is judged against the selected months, so "1-29 2 *" is every
 // day in February while "1-29 2,3 *" is not every day in March, and
 // "1-28 2 *" misses leap day. With the timezone held fixed, two
 // schedules share a canonical form exactly when their wall-clock
-// predicates match the same dates and times and their fold modes agree
-// (in UTC the fold mode is normalized away, so agreement is automatic);
+// predicates match the same dates and times and their effective fold
+// modes and gap policies agree (in UTC both are normalized away, so
+// agreement is automatic);
 // see Schedule.Canonical for the limits of that statement. The timezone
 // is the canonical zone name, so aliases of UTC normalize too.
-func canonicalExpression(fields []parsedField, timezone string) string {
+func canonicalExpression(fields []parsedField, timezone string, options Options) string {
 	months := fields[monthField].values
 	dayOfMonth := fields[dayOfMonthField]
 	dayOfWeek := fields[dayOfWeekField]
@@ -131,9 +156,9 @@ func canonicalExpression(fields []parsedField, timezone string) string {
 		// OR mode: either day field matching suffices.
 		if len(existing) > 0 {
 			if coversMonths(existing, months) || len(dayOfWeek.values) == len(fullDayOfWeek) {
-				return renderCanonical(fields, timezone, fullDayOfMonth, true, months, fullDayOfWeek, true)
+				return renderCanonical(fields, timezone, options, fullDayOfMonth, true, months, fullDayOfWeek, true)
 			}
-			return renderCanonical(fields, timezone, existing, false, months, dayOfWeek.values, false)
+			return renderCanonical(fields, timezone, options, existing, false, months, dayOfWeek.values, false)
 		}
 		// The day-of-month never matches, so the predicate is the
 		// weekday set within the selected months: fall through to the
@@ -148,11 +173,11 @@ func canonicalExpression(fields []parsedField, timezone string) string {
 	keptMonths := monthsWithExistingDay(existing, months)
 	if coversMonths(existing, keptMonths) {
 		if len(dayOfWeek.values) == len(fullDayOfWeek) {
-			return renderCanonical(fields, timezone, fullDayOfMonth, true, keptMonths, fullDayOfWeek, true)
+			return renderCanonical(fields, timezone, options, fullDayOfMonth, true, keptMonths, fullDayOfWeek, true)
 		}
 		existing = fullDayOfMonth
 	}
-	return renderCanonical(fields, timezone, existing, false, keptMonths, dayOfWeek.values, true)
+	return renderCanonical(fields, timezone, options, existing, false, keptMonths, dayOfWeek.values, true)
 }
 
 // fullDayOfMonth and fullDayOfWeek are the unrestricted day value sets.
@@ -196,36 +221,66 @@ func coversMonths(days, months []int) bool {
 }
 
 // renderCanonical renders the minute/hour value sets, the normalized
-// day predicate with representative star flags, and the fold mode.
-func renderCanonical(fields []parsedField, timezone string, days []int, daysStar bool, months, weekdays []int, weekdaysStar bool) string {
-	return strings.Join([]string{
+// day predicate with representative star flags, the effective fold
+// mode, and the gap token for a shift policy.
+func renderCanonical(fields []parsedField, timezone string, options Options, days []int, daysStar bool, months, weekdays []int, weekdaysStar bool) string {
+	parts := []string{
 		joinValues(fields[minuteField].values),
 		joinValues(fields[hourField].values),
 		joinValues(days) + starSuffix(daysStar),
 		joinValues(months),
 		joinValues(weekdays) + starSuffix(weekdaysStar),
-		foldMode(fields, timezone),
-	}, " ")
+		foldMode(fields, timezone, options),
+	}
+	if token := gapMode(timezone, options); token != "" {
+		parts = append(parts, token)
+	}
+	return strings.Join(parts, " ")
 }
 
-// foldMode names the schedule's fall-back behavior: both instants of an
+// gapMode names a non-default gap policy for the canonical form. The
+// default GapSkip renders no token, so default schedules keep the
+// exact wc1 strings they had before gap policies existed; in UTC,
+// which never gaps, every gap policy normalizes away.
+func gapMode(timezone string, options Options) string {
+	if timezone == DefaultTimezone {
+		return ""
+	}
+	switch options.Gap {
+	case GapShiftForward:
+		return "gap-shift-forward"
+	case GapShiftBackward:
+		return "gap-shift-backward"
+	case GapSkip:
+		return ""
+	}
+	// Out-of-range values are rejected by validate at construction.
+	return ""
+}
+
+// foldMode names the schedule's effective fall-back behavior: the
+// explicit fold policy when one is set, otherwise both instants of an
 // ambiguous wall time when the minute or hour field carries the star
-// bit, the first instant only when both are fixed. In UTC there is no
+// bit and the first instant only when both are fixed. In UTC there is no
 // fold to behave in, so both spellings normalize to the same token and
 // compare equal; every other timezone keeps the distinction, even one
 // that currently observes no daylight saving.
-func foldMode(fields []parsedField, timezone string) string {
+func foldMode(fields []parsedField, timezone string, options Options) string {
 	if timezone == DefaultTimezone {
 		return "no-fold"
 	}
-	if firesBothFolds(fields) {
+	selection := options.selection(fields)
+	if selection == foldEvery {
 		return "both-folds"
+	}
+	if selection == foldSecondOnly {
+		return "second-fold"
 	}
 	return "first-fold"
 }
 
-// firesBothFolds reports whether the schedule fires at both instants of an
-// ambiguous wall time; see foldMode.
+// firesBothFolds reports whether the default fold policy fires at both
+// instants of an ambiguous wall time for these fields; see foldMode.
 func firesBothFolds(fields []parsedField) bool {
 	return fields[minuteField].star || fields[hourField].star
 }

@@ -10,59 +10,68 @@ import (
 	"github.com/hitesh22rana/wallcron"
 )
 
-// FuzzParse properties: Parse never panics on input; a parsed schedule
-// round-trips through Expression/Timezone and through JSON and text
+// FuzzParse properties: ParseWithOptions never panics on input, for
+// any fold/gap policy inputs; a parsed schedule round-trips through
+// Expression/Timezone/Options and through JSON and text
 // serialization to an Equal schedule with an identical Canonical,
 // preserved expression spelling and canonical timezone; Next is strictly after the anchor or zero;
-// Prev is strictly before the anchor and matching, or zero; NextN
+// Prev is strictly before the anchor and matching (in the schedule location representation too), or zero; NextN
 // and a bounded Between agree step for step with a repeated-Next
 // cursor, including exhaustion below the bound and NextN never
 // returning more than requested, are strictly increasing and
 // matching, and Between stays inside (anchor, end];
 // equivalence is reflexive and symmetric and agrees with
-// canonical-string equality; and package-level Canonical (catalog
-// only) succeeds exactly when the expression and timezone are valid,
-// so a Parse failure alongside a Canonical success is only ever
-// ErrTimezoneUnavailable. Canonical strings are not parseable and no
+// canonical-string equality; and package-level CanonicalWithOptions
+// (catalog only) succeeds exactly when the expression and timezone
+// are valid, so a ParseWithOptions failure alongside a
+// CanonicalWithOptions success is only ever ErrTimezoneUnavailable. Canonical strings are not parseable and no
 // property pretends otherwise.
 func FuzzParse(f *testing.F) {
-	seeds := []struct{ expression, timezone, otherExpression, otherTimezone string }{
-		{"* * * * *", "UTC", "0-59 0-23 * * *", "Etc/UTC"},
-		{"30 9 * * MON-FRI", "Asia/Kolkata", "30 9 * * 1-5", "asia/kolkata"},
-		{"@daily", "", "0 0 * * *", "UTC"},
-		{"*/5,0 1 * * *", "America/New_York", "0,*/5 1 * * *", "America/New_York"},
-		{"0 0 30 2 *", "UTC", "* * 31 4 *", "UTC"},
-		{"* 2 1-7 10 */7", "Australia/Sydney", "0 0 31 4 *", "Australia/Sydney"},
-		{"0 0 29 2 */7", "Europe/Paris", "0 0 29 2 0", "Europe/Berlin"},
-		{"not a cron expression", "Mars/Olympus", "@DAILY", "Local"},
-		{"", "", "@every 1h", "Local"},
-		{"0 0 * * 7", "us/eastern", "0 0 * * SUN", "America/New_York"},
+	seeds := []struct {
+		expression, timezone, otherExpression, otherTimezone string
+		fold, gap                                            int
+	}{
+		{"* * * * *", "UTC", "0-59 0-23 * * *", "Etc/UTC", 0, 0},
+		{"30 9 * * MON-FRI", "Asia/Kolkata", "30 9 * * 1-5", "asia/kolkata", 3, 1},
+		{"@daily", "", "0 0 * * *", "UTC", 0, 0},
+		{"*/5,0 1 * * *", "America/New_York", "0,*/5 1 * * *", "America/New_York", 2, 2},
+		{"0 0 30 2 *", "UTC", "* * 31 4 *", "UTC", 1, 1},
+		{"* 2 1-7 10 */7", "Australia/Sydney", "0 0 31 4 *", "Australia/Sydney", 0, 1},
+		{"0 0 29 2 */7", "Europe/Paris", "0 0 29 2 0", "Europe/Berlin", 3, 2},
+		{"not a cron expression", "Mars/Olympus", "@DAILY", "Local", 9, -1},
+		{"", "", "@every 1h", "Local", 0, 0},
+		{"0 0 * * 7", "us/eastern", "0 0 * * SUN", "America/New_York", 2, 0},
 	}
 	for _, seed := range seeds {
-		f.Add(seed.expression, seed.timezone, seed.otherExpression, seed.otherTimezone)
+		f.Add(seed.expression, seed.timezone, seed.otherExpression, seed.otherTimezone, seed.fold, seed.gap)
 	}
 	anchor := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
-	f.Fuzz(func(t *testing.T, expression, timezone, otherExpression, otherTimezone string) {
-		schedule, err := wallcron.Parse(expression, timezone)
-		canonical, canonicalErr := wallcron.Canonical(expression, timezone)
+	f.Fuzz(func(t *testing.T, expression, timezone, otherExpression, otherTimezone string, fold, gap int) {
+		options := wallcron.Options{
+			Fold: wallcron.FoldPolicy(((fold % 4) + 4) % 4),
+			Gap:  wallcron.GapPolicy(((gap % 3) + 3) % 3),
+		}
+		schedule, err := wallcron.ParseWithOptions(expression, timezone, options)
+		canonical, canonicalErr := wallcron.CanonicalWithOptions(expression, timezone, options)
 		if err != nil {
 			if schedule != nil {
-				t.Fatalf("Parse(%q, %q) returned schedule and error %v", expression, timezone, err)
+				t.Fatalf("ParseWithOptions(%q, %q, %+v) returned schedule and error %v", expression, timezone, options, err)
 			}
 			if canonicalErr == nil && !errors.Is(err, wallcron.ErrTimezoneUnavailable) {
-				t.Fatalf("Parse(%q, %q) error = %v but Canonical succeeded with %q; want ErrTimezoneUnavailable",
-					expression, timezone, err, canonical)
+				t.Fatalf("ParseWithOptions(%q, %q, %+v) error = %v but CanonicalWithOptions succeeded with %q; want ErrTimezoneUnavailable",
+					expression, timezone, options, err, canonical)
 			}
 			return
 		}
 		if canonicalErr != nil || canonical != schedule.Canonical() {
-			t.Fatalf("Canonical(%q, %q) = (%q, %v), want %q", expression, timezone, canonical, canonicalErr, schedule.Canonical())
+			t.Fatalf("CanonicalWithOptions(%q, %q, %+v) = (%q, %v), want %q", expression, timezone, options, canonical, canonicalErr, schedule.Canonical())
 		}
-		reparsed, err := wallcron.Parse(schedule.Expression(), schedule.Timezone())
+		reparsed, err := wallcron.ParseWithOptions(schedule.Expression(), schedule.Timezone(), schedule.Options())
 		if err != nil {
-			t.Fatalf("re-Parse(%q, %q): %v", schedule.Expression(), schedule.Timezone(), err)
+			t.Fatalf("re-ParseWithOptions(%q, %q, %+v): %v", schedule.Expression(), schedule.Timezone(), schedule.Options(), err)
 		}
-		if !schedule.Equal(reparsed) || schedule.Canonical() != reparsed.Canonical() {
+		if !schedule.Equal(reparsed) || schedule.Canonical() != reparsed.Canonical() ||
+			reparsed.Options() != schedule.Options() || reparsed.String() != schedule.String() {
 			t.Fatalf("round trip changed identity: %q vs %q", schedule.Canonical(), reparsed.Canonical())
 		}
 		data, err := json.Marshal(schedule)
@@ -82,7 +91,8 @@ func FuzzParse(f *testing.F) {
 			t.Fatalf("UnmarshalText(%q): %v", text, err)
 		}
 		for _, loaded := range []*wallcron.Schedule{&fromJSON, &fromText} {
-			if !schedule.Equal(loaded) || loaded.Expression() != schedule.Expression() || loaded.Timezone() != schedule.Timezone() {
+			if !schedule.Equal(loaded) || loaded.Expression() != schedule.Expression() || loaded.Timezone() != schedule.Timezone() ||
+				loaded.Options() != schedule.Options() || loaded.String() != schedule.String() {
 				t.Fatalf("serialization round trip changed schedule: %v vs %v", loaded, schedule)
 			}
 		}
@@ -92,7 +102,7 @@ func FuzzParse(f *testing.F) {
 		if next := schedule.Next(anchor); !next.IsZero() && !next.After(anchor) {
 			t.Fatalf("Next(%q, %q) = %s, want strictly after %s or zero", expression, timezone, next, anchor)
 		}
-		if prev := schedule.Prev(anchor); !prev.IsZero() && (!prev.Before(anchor) || !schedule.Matches(prev)) {
+		if prev := schedule.Prev(anchor); !prev.IsZero() && (!prev.Before(anchor) || (!schedule.Matches(prev) || !schedule.Matches(prev.In(schedule.Location())))) {
 			t.Fatalf("Prev(%q, %q) = %s, want a matching occurrence strictly before %s or zero", expression, timezone, prev, anchor)
 		}
 		// NextN and Between must agree step for step with an
@@ -106,7 +116,7 @@ func FuzzParse(f *testing.F) {
 		cursor := anchor
 		for i, occurrence := range nextN {
 			want := schedule.Next(cursor)
-			if want.IsZero() || !occurrence.Equal(want) || !occurrence.After(cursor) || !schedule.Matches(occurrence) {
+			if want.IsZero() || !occurrence.Equal(want) || !occurrence.After(cursor) || (!schedule.Matches(occurrence) || !schedule.Matches(occurrence.In(schedule.Location()))) {
 				t.Fatalf("NextN(%q, %q)[%d] = %s, want repeated Next %s, matching", expression, timezone, i, occurrence, want)
 			}
 			cursor = occurrence
@@ -120,7 +130,7 @@ func FuzzParse(f *testing.F) {
 		for occurrence := range schedule.Between(anchor, end) {
 			want := schedule.Next(cursor)
 			if want.IsZero() || want.After(end) || !occurrence.Equal(want) ||
-				!occurrence.After(cursor) || !schedule.Matches(occurrence) {
+				!occurrence.After(cursor) || (!schedule.Matches(occurrence) || !schedule.Matches(occurrence.In(schedule.Location()))) {
 				t.Fatalf("Between(%q, %q) yielded %s, want repeated Next %s inside (anchor, end], increasing, matching", expression, timezone, occurrence, want)
 			}
 			cursor = occurrence
@@ -134,7 +144,7 @@ func FuzzParse(f *testing.F) {
 				t.Fatalf("Between(%q, %q) stopped after %d yields, want %s next inside the window", expression, timezone, count, want)
 			}
 		}
-		other, err := wallcron.Parse(otherExpression, otherTimezone)
+		other, err := wallcron.ParseWithOptions(otherExpression, otherTimezone, options)
 		if err != nil {
 			return
 		}
@@ -162,6 +172,8 @@ func FuzzUnmarshalSchedule(f *testing.F) {
 		"null",
 		"",
 		"@daily @ Mars/Olympus",
+		"30 2 * * * @ America/New_York fold=second gap=shift-forward",
+		`{"expression":"30 2 * * *","timezone":"America/New_York","fold":"both","gap":"shift-backward"}`,
 		`{"expression":"60 * * * *","timezone":"UTC"} trailing`,
 		`{"expression":"@daily","timezone":"UTC"`,
 	}
@@ -178,6 +190,7 @@ func FuzzUnmarshalSchedule(f *testing.F) {
 		wallcron.ErrTimezoneUnavailable,
 		wallcron.ErrNoOccurrence,
 		wallcron.ErrInvalidSchedule,
+		wallcron.ErrInvalidOptions,
 	}
 	f.Fuzz(func(t *testing.T, data []byte) {
 		for _, tc := range []struct {
@@ -232,7 +245,8 @@ func FuzzUnmarshalSchedule(f *testing.F) {
 				t.Fatalf("UnmarshalText(%q): %v", text, err)
 			}
 			for _, roundTrip := range []*wallcron.Schedule{&fromJSON, &fromText} {
-				if !loaded.Equal(roundTrip) || roundTrip.Expression() != loaded.Expression() || roundTrip.Timezone() != loaded.Timezone() {
+				if !loaded.Equal(roundTrip) || roundTrip.Expression() != loaded.Expression() || roundTrip.Timezone() != loaded.Timezone() ||
+					roundTrip.Options() != loaded.Options() || roundTrip.String() != loaded.String() {
 					t.Fatalf("loaded %v does not round-trip, want %v", &loaded, roundTrip)
 				}
 			}
