@@ -2,7 +2,10 @@
 
 package wallcron
 
-// timezoneCatalogVersion is the IANA release the catalog was generated from.
+// timezoneCatalogVersion is the catalog version: the IANA release it was
+// generated from, plus a deviation suffix when recorded overrides preserve
+// names or resolutions that release removed or changed. It is opaque, not
+// a parseable IANA release name.
 const timezoneCatalogVersion = "2026f"
 
 // timezoneCanonicalNames lists every canonical catalog name, sorted lexicographically.

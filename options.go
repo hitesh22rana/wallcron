@@ -86,7 +86,10 @@ func (p GapPolicy) String() string {
 
 // Options carries the fold and gap policies of a schedule and the
 // seconds-field opt-in. The zero Options is exactly the behavior of
-// Parse: FoldDefault, GapSkip and the five-field grammar.
+// Parse: FoldDefault, GapSkip and the five-field grammar. Construct
+// Options with field names, not positionally: minor releases may add
+// fields, always opt-in with a zero value that preserves current
+// behavior, and Options stays comparable.
 type Options struct {
 	Fold FoldPolicy
 	Gap  GapPolicy

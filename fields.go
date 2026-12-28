@@ -18,7 +18,8 @@ import "slices"
 // value set and is not exposed; Expression preserves the original
 // spelling when that matters. Fields is a snapshot, not a storage
 // form: store the marshaled form, or Expression, Timezone and
-// Options.
+// Options. Minor releases may add fields, so construct expected
+// Fields values with field names, not positionally.
 type Fields struct {
 	Seconds     []int
 	Minutes     []int

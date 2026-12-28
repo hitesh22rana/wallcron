@@ -7,17 +7,23 @@ import (
 	"time"
 )
 
-// TimezoneCatalogVersion returns the IANA release the built-in timezone
-// catalog was generated from, for example "2026f". It versions the
-// catalog names and aliases (the identifiers this package accepts and
-// the canonical identity each resolves to), not the runtime transition
-// rules, which come from the runtime timezone database and are
-// versioned separately by the system, ZONEINFO, the Go archive, or an
-// embedded time/tzdata fallback. The catalog bounds identifiers, not
-// runtime transition rules: a catalog update can add, remove or
-// re-canonicalize a name, but it never changes when a schedule occurs;
-// a runtime rules update can change occurrences without changing any
-// identifier or canonical string.
+// TimezoneCatalogVersion returns the version of the built-in timezone
+// catalog: the IANA release it was generated from, for example
+// "2026f", plus a deviation suffix when recorded overrides preserve
+// names or resolutions that release removed or changed. Treat it as
+// an opaque identifier, not a parseable IANA release name. It versions
+// the catalog names and aliases (the identifiers this package accepts
+// and the canonical identity each resolves to), not the runtime
+// transition rules, which come from the runtime timezone database and
+// are versioned separately by the system, ZONEINFO, the Go archive, or
+// an embedded time/tzdata fallback. The catalog bounds identifiers, not
+// runtime transition rules. Within v1 a catalog update only adds names
+// and aliases, in a minor release: it never removes an accepted name or
+// changes which canonical name it resolves to, so it never changes an
+// existing schedule's identity, and the version string changes only
+// when catalog content changes. A runtime rules update can change
+// occurrences and timezone availability without changing any identifier
+// or canonical string.
 func TimezoneCatalogVersion() string {
 	return timezoneCatalogVersion
 }
@@ -38,8 +44,9 @@ func TimezoneCatalogVersion() string {
 // timezone rules, so it returns the same names on a host without
 // timezone data; a listed name can still fail in Parse with
 // ErrTimezoneUnavailable there. The list is versioned by
-// TimezoneCatalogVersion: a catalog update can add or remove a name,
-// or turn a canonical name into an alias of another.
+// TimezoneCatalogVersion: within v1 a catalog update may add names
+// in a minor release, but never removes one or turns a canonical
+// name into an alias of another.
 func Timezones() []string {
 	return slices.Clone(timezoneCanonicalNames)
 }
@@ -75,7 +82,7 @@ func CanonicalTimezone(timezone string) (string, error) {
 	// canonical identities never depend on the host.
 	canonical, ok := timezoneByLowercase[lower]
 	if !ok {
-		return "", fmt.Errorf("%w: timezone %q is not in the wallcron catalog (IANA %s)", ErrInvalidTimezone, timezone, timezoneCatalogVersion)
+		return "", fmt.Errorf("%w: timezone %q is not in the wallcron catalog (catalog %s)", ErrInvalidTimezone, timezone, timezoneCatalogVersion)
 	}
 	return canonical, nil
 }

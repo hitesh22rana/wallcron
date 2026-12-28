@@ -78,6 +78,38 @@
 // <timezone>" text, with fold and gap policy fields or suffixes when
 // they are not the defaults) and loads back through ParseWithOptions;
 // the canonical form is an identity key, not a storage format.
+//
+// Version 1 is a stability commitment under semantic versioning; the
+// README "Versioning and stability" section is the full contract.
+// Within the v1 line the exported API stays source compatible, the
+// documented semantics keep their meaning, serialized forms
+// conforming to the documented format keep loading with the same
+// meaning where the runtime can load the timezone, and Canonical
+// keeps returning the same wc1 identity for the same schedule:
+// timezone catalog updates only add names and aliases, and a
+// normalization change is wc2 in a new major module version, never a
+// silent wc1 change. Minor releases may add exported API other than
+// methods that would change interface satisfaction in encoding or
+// formatting paths, opt-in Options fields whose zero value preserves
+// current behavior, and new Fields snapshot fields, with no
+// unexported fields added to either (construct both with field
+// names, not positionally; Options stays comparable),
+// appended policy constants keeping existing values and serialized
+// names, sentinel errors for new failure modes, grammar extensions
+// where rejection is not promised and that do not change canonical
+// forms or sentinel classification of input that stays rejected,
+// catalog additions in minor releases, new data/timezones.json
+// fields, and opt-in behavior with new optional serialized fields that
+// older readers reject rather than guess at. Errors keep wrapping the
+// same sentinel, exactly one per error; match them with errors.Is,
+// since message text is not API. The Go 1.23 floor holds and the
+// module stays dependency-free for the whole v1 line. Runtime
+// timezone rules are not pinned: occurrence instants and timezone
+// availability follow the runtime timezone database. Bug fixes that
+// bring behavior back in line with the documented contract
+// (including correcting a wc1 identity, without minting wc2), and
+// security fixes that must narrow accepted input, may ship in a
+// patch release even where the wrong result was observable.
 package wallcron
 
 import (
