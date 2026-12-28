@@ -259,6 +259,13 @@ func resolve(zones []string, links map[string]string) (canonical []string, alias
 		aliases = append(aliases, [2]string{alias, aliasMap[alias]})
 	}
 
+	if err := validateCatalogNames(canonical, aliases); err != nil {
+		return nil, nil, err
+	}
+	return canonical, aliases, nil
+}
+
+func validateCatalogNames(canonical []string, aliases [][2]string) error {
 	// Case-insensitive resolution folds names through a lowercase map,
 	// so catalog names must be unique ignoring case.
 	byLower := make(map[string]string, len(canonical)+len(aliases))
@@ -278,15 +285,15 @@ func resolve(zones []string, links map[string]string) (canonical []string, alias
 	}
 	for _, zone := range canonical {
 		if err := record(zone); err != nil {
-			return nil, nil, err
+			return err
 		}
 	}
 	for _, pair := range aliases {
 		if err := record(pair[0]); err != nil {
-			return nil, nil, err
+			return err
 		}
 	}
-	return canonical, aliases, nil
+	return nil
 }
 
 func resolveAlias(name string, links map[string]string, zoneSet map[string]bool) (string, error) {
