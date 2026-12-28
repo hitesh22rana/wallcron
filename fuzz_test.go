@@ -13,8 +13,9 @@ import (
 // identical Canonical; Next is strictly after the anchor or zero;
 // Prev is strictly before the anchor and matching, or zero; NextN
 // and a bounded Between agree step for step with a repeated-Next
-// cursor, including exhaustion below the bound, are strictly
-// increasing and matching, and Between stays inside (anchor, end];
+// cursor, including exhaustion below the bound and NextN never
+// returning more than requested, are strictly increasing and
+// matching, and Between stays inside (anchor, end];
 // equivalence is reflexive and symmetric and agrees with
 // canonical-string equality; and package-level Canonical (catalog
 // only) succeeds exactly when the expression and timezone are valid,
@@ -75,6 +76,9 @@ func FuzzParse(f *testing.F) {
 		// stopping early, duplicating a yield or padding all break
 		// the comparison, not just a wrong first value.
 		nextN := schedule.NextN(anchor, 50)
+		if len(nextN) > 50 {
+			t.Fatalf("NextN(%q, %q) returned %d occurrences, want at most 50", expression, timezone, len(nextN))
+		}
 		cursor := anchor
 		for i, occurrence := range nextN {
 			want := schedule.Next(cursor)
