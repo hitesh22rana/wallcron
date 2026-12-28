@@ -28,6 +28,10 @@ func TestMatches(t *testing.T) {
 	}{
 		{"30 9 * * MON-FRI", "Asia/Kolkata", utc(2026, 12, 28, 4, 0, 0), true},
 		{"30 9 * * MON-FRI", "Asia/Kolkata", utc(2026, 12, 27, 4, 0, 0), false},
+		// Calendar fields use the local date, not UTC: 2026-12-31
+		// Thursday UTC is already 2027-01-01 Friday in Kolkata.
+		{"0 0 1 JAN *", "Asia/Kolkata", utc(2026, 12, 31, 18, 30, 0), true},
+		{"0 0 * * FRI", "Asia/Kolkata", utc(2026, 12, 31, 18, 30, 0), true},
 		{"30 9 * * *", "UTC", utc(2026, 12, 28, 9, 30, 1), false},
 		{"30 9 * * *", "UTC", utc(2026, 12, 28, 9, 31, 0), false},
 		{"30 9 * * *", "UTC", utc(2026, 12, 28, 10, 30, 0), false},
@@ -45,6 +49,10 @@ func TestMatches(t *testing.T) {
 		// map to other wall times and do not match.
 		{"30 2 * * *", "America/New_York", utc(2026, 3, 8, 7, 30, 0), false},
 		{"30 3 * * *", "America/New_York", utc(2026, 3, 8, 7, 30, 0), true},
+		// Exact transition instants: spring-forward lands on 03:00,
+		// fall-back second pass of 01:00 does not match fixed fields.
+		{"0 3 * * *", "America/New_York", utc(2026, 3, 8, 7, 0, 0), true},
+		{"0 1 * * *", "America/New_York", utc(2026, 11, 1, 6, 0, 0), false},
 		{"30 0 * * *", "America/New_York", utc(2026, 11, 1, 4, 30, 0), true},
 		{"30 2 * * *", "America/New_York", utc(2026, 11, 1, 7, 30, 0), true},
 		{"0 0 * * *", "America/Goose_Bay", utc(1988, 10, 30, 2, 0, 0), true},
@@ -58,8 +66,16 @@ func TestMatches(t *testing.T) {
 		// Historical sub-minute offset: local alignment, not UTC.
 		{"0 0 * * *", "Europe/Paris", time.Date(1890, 1, 1, 23, 50, 39, 0, time.UTC), true},
 		{"0 0 * * *", "Europe/Paris", time.Date(1890, 1, 2, 0, 0, 0, 0, time.UTC), false},
-		// Reserved zero instant never matches; pre-zero does.
+		// Alignment guard is load-bearing on the star path, where no
+		// first-candidate comparison masks it.
+		{"* * * * *", "UTC", utc(2026, 12, 28, 9, 30, 1), false},
+		{"* * * * *", "UTC", utc(2026, 12, 28, 9, 30, 0).Add(time.Nanosecond), false},
+		{"* * * * *", "Europe/Paris", utc(1890, 1, 2, 0, 0, 0), false},
+		{"* * * * *", "Europe/Paris", utc(1890, 1, 1, 23, 50, 39), true},
+		// Reserved zero instant never matches, in any location;
+		// pre-zero does.
 		{"0 0 * * *", "UTC", time.Time{}, false},
+		{"* * * * *", "UTC", time.Time{}.In(time.FixedZone("other", 3600)), false},
 		{"* * * * *", "UTC", time.Time{}.Add(-time.Minute), true},
 		{"0 0 * * *", "UTC", time.Time{}.Add(-24 * time.Hour), true},
 	} {
