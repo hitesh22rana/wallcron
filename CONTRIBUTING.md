@@ -3,7 +3,7 @@
 ## Development
 
 Go 1.23 is the floor; CI tests the floor and the latest stable Go on
-Linux, macOS and Windows.
+Linux and Windows.
 
 ```sh
 make lint

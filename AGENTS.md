@@ -68,7 +68,7 @@ with code, fixtures and corpus:
 - `go vet ./...`, `gofmt`, race tests, fuzz target, benchmarks for
   worst cases (all-gap, impossible, leap-across-century, folds,
   historical offsets) with allocations reported.
-- CI: Go floor (1.23) and latest stable, Linux/macOS/Windows, race,
+- CI: Go floor (1.23) and latest stable, Linux/Windows, race,
   vet, golangci-lint, govulncheck, coverage gate, module archive
   verification. Security tooling runs on a supported compiler.
 - Lint and security tools are managed by the Makefile: `make lint`
