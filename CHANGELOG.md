@@ -3,8 +3,12 @@
 All notable changes to wallcron are recorded here, following semantic
 versioning. Within the v1 line, catalog updates only add names and
 aliases in minor releases; they never remove an accepted name or
-change which canonical name it resolves to, so stored schedules and
-`wc1` identities survive catalog updates.
+change which canonical name it resolves to, so stored schedules keep
+their timezone identifier and `wc1` identity across catalog updates
+for as long as the runtime can load the zone. A minor release may
+add `wc1` parts or tokens only for schedules using new opt-in
+behaviour; every previously accepted schedule keeps its exact
+string, and canonical strings are opaque.
 
 ## Unreleased
 
@@ -45,8 +49,9 @@ the contract).
 - Opt-in seconds field: `Options.Seconds` through `ParseWithOptions`
   accepts a leading seconds field (descriptors fire at second zero);
   `Parse` stays five-field. Occurrences, `Matches`, iteration,
-  canonical identity (seconds set only when not exactly `{0}`, so
-  existing `wc1` strings are unchanged) and serialization
+  canonical identity (seconds set only when not exactly `{0}`, so a
+  schedule without a non-zero seconds set carries no seconds token)
+  and serialization
   (`"seconds":true` / ` seconds=true`) all carry it.
 - Fold and gap policy options: `ParseWithOptions` with `Options`,
   `FoldPolicy` (`FoldDefault`, `FoldFirst`, `FoldSecond`, `FoldBoth`)
@@ -54,8 +59,8 @@ the contract).
   plus `CanonicalWithOptions`, `NextAfterWithOptions`,
   `PrevBeforeWithOptions` and `Schedule.Options`. Policies join the
   canonical identity outside UTC and round-trip through serialization
-  (JSON fold/gap fields, text suffixes); default schedules keep their
-  exact `wc1` strings and plain serialized form.
+  (JSON fold/gap fields, text suffixes); a default schedule carries
+  no policy token in `wc1` and keeps its plain serialized form.
 - Six sentinel errors: `ErrInvalidExpression`, `ErrInvalidTimezone`,
   `ErrTimezoneUnavailable`, `ErrNoOccurrence`, `ErrInvalidSchedule`,
   `ErrInvalidOptions`. Every error returned by the package wraps

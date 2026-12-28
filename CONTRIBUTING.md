@@ -29,11 +29,16 @@ The README semantics contract is the specification: star bit, day rule,
 gap and fold behaviour, horizon, equivalence, and timezone identity
 versus rules. A change to any of these is a design change first and a
 code change second. Canonical normalization changes are never silent:
-they ship as a new canonical version (`wc2`) in a major module
-version, not a changed `wc1`. The one exception is a bug fix
-correcting an identity that contradicted the documented
-normalization, which may ship in a patch release with a changelog
-entry and does not mint `wc2`.
+renormalizing a schedule an earlier v1 release accepted ships as a
+new canonical version (`wc2`) in a major module version, not a
+changed `wc1`. A minor release may add `wc1` parts or tokens only
+for schedules using new opt-in behaviour, a new policy value or an
+extended grammar; every previously accepted schedule keeps its exact
+string, and canonical strings stay opaque, never parsed or
+shape-validated. The one exception is a bug fix (or a security fix
+with the same scope) correcting an identity that contradicted the
+documented normalization, which may ship in a patch release with a
+changelog entry and does not mint `wc2`.
 
 ## Versioning
 
@@ -43,42 +48,92 @@ every change before implementing it:
 
 - Patch: bug fixes that bring behaviour back in line with the
   documented contract (including rejecting input the grammar never
-  accepted, correcting an occurrence or `wc1` identity, and
-  reclassifying a failure to its documented sentinel), security
-  fixes that must narrow accepted input, documentation, and internal
-  changes with no observable effect on documented behaviour. Fixes
-  land on the latest v1 minor line only; there are no backports to
-  older minor lines.
-- Minor: new exported API other than methods that would change
-  interface satisfaction in encoding or formatting paths; new
+  accepted, correcting an occurrence or `wc1` identity,
+  reclassifying a failure to its documented sentinel, and refusing
+  a stored form the documented format never accepted), security
+  fixes that must narrow accepted input with that same scope across
+  accepted input, stored forms, identity and sentinel
+  classification, documentation, and internal changes with no
+  observable effect on documented behaviour. Every bug-fix or
+  security change is called out in the changelog. A catalog-data
+  correction is not a patch when it widens accepted input (minor,
+  below) and never a patch when it would remove a name or change a
+  resolution: the catalog only-add rule takes precedence, the
+  existing resolution is preserved as a recorded deviation within
+  v1, and the correction is held for a major version. Fixes land on
+  the latest v1 minor line only; there are no backports to older
+  minor lines. Makefile-pinned tool versions and the
+  module-archive script's `golang.org/x/mod` use live outside
+  `go.mod` and may change in any release.
+- Minor: new exported API other than the exclusions below; appended
   `Options` fields that are opt-in with a behaviour-preserving zero
-  value and keep `Options` comparable, and new `Fields` snapshot
-  fields, with no unexported fields added to either; appended policy
-  constants that only take effect when explicitly selected, with
-  existing constants keeping their values and serialized names; new
-  sentinel errors for new failure modes only; grammar extensions
-  that accept previously rejected input only where the contract
-  does not promise rejection, without changing accepted input,
-  canonical forms or sentinel classification of input that stays
-  rejected; opt-in behaviour with new optional serialized fields whose
-  absence means current behaviour; timezone catalog updates that only
-  add names and aliases; and new fields in `data/timezones.json`.
+  value and keep `Options` comparable, and appended `Fields`
+  snapshot fields, which may be non-zero for existing schedules,
+  with existing fields keeping order, type and tags and no
+  unexported fields added to either (struct evolution is
+  source-compatible only, for keyed literals; `reflect.DeepEqual`,
+  reflection, `fmt` output and direct encoding of `Options` or
+  `Fields` are not promised, and the stored
+  `Expression`/`Timezone`/`Options` triple means Go values reparsed
+  with `ParseWithOptions`, not a JSON encoding of `Options`);
+  appended policy constants that only take effect when explicitly
+  selected, with existing constants keeping their values and
+  serialized names; new sentinel errors for new failure modes only;
+  a grammar extension, meaning the expression grammar only and not
+  a loosening of serialized-form strictness, that accepts a
+  documented rejection, deliberate or otherwise, only behind a new
+  opt-in while every context that rejects it today still rejects
+  it, the serialized form distinguishes it and older readers reject
+  it, and the canonical identity distinguishes schedules using it
+  apart from the documented equivalence collapses (the seconds
+  field is the precedent); new `wc1` parts or tokens only for
+  schedules using new opt-in behaviour, a new policy value or an
+  extended grammar, with every previously accepted schedule keeping
+  its exact string; opt-in behaviour with a new optional serialized
+  field and matching text suffix, omitted at the default, whose
+  absence means current behaviour, distinguished in canonical
+  identity as above, and round-tripping through both serialization
+  forms and `String`; timezone catalog updates that only add names
+  and aliases, including a correction that only adds a missing name
+  or alias and an omission of an un-addable new IANA name recorded
+  in the deviation suffix and the changelog; and new fields in
+  `data/timezones.json`, which consumer decoders must ignore when
+  unknown. A minor release may add a method that makes an existing
+  type satisfy some other optional interface, outside the encoding,
+  formatting and logging families in the major list; relying on not
+  satisfying such an interface is not promised.
 - Major (a `/v2` module, never a v1 release): removing or renaming
-  exported API, changing a signature, changing documented semantics
-  (including concurrency, immutability, snapshot and copy semantics,
-  `String` round-tripping and `Timezones` order), rejecting input
-  the contract accepts outside the bug-fix and security exceptions
-  above, removing a deliberate rejection, removing or reinterpreting
-  a serialized field, changing what `Canonical` returns outside the
-  bug-fix exception, changing `DefaultTimezone` or a `Max*` limit
-  value, removing a timezone name or changing which canonical name
-  it resolves to, changing which sentinel an existing failure wraps
-  outside the bug-fix exception, adding a method that would change
-  interface satisfaction in encoding or formatting paths, adding any
-  module dependency (runtime, test or tool) or a `toolchain`
-  directive above the floor, removing, moving or changing the
-  meaning of existing fields in `data/timezones.json` or moving the
-  file, or raising the Go 1.23 floor.
+  exported API; removing, renaming or retyping an exported struct
+  field, or adding an exported field to `Schedule`; changing a
+  signature, a type's underlying type, a constant between typed and
+  untyped, or a method receiver between value and pointer; adding a
+  new mutable exported variable other than a sentinel error; adding
+  a method to an existing type, where not already present, in the
+  encoding, formatting or logging families (`String`, `Format`,
+  `GoString`, `Error`, any `Marshal*` or `Unmarshal*`, `LogValue`
+  for `log/slog.LogValuer`, `Value` or `Scan` for
+  `database/sql/driver.Valuer` and `sql.Scanner`, or `IsZero` for
+  `omitzero`); changing documented semantics (including concurrency,
+  immutability, snapshot and copy semantics, `String`
+  round-tripping and `Timezones` order); accepting a documented
+  rejection by default or in a context that promises to reject it;
+  loosening serialized-form strictness (unknown or duplicate fields,
+  trailing data, malformed suffixes); rejecting input the contract
+  accepts outside the bug-fix and security exceptions above;
+  removing or reinterpreting a serialized field; changing what
+  `Canonical` returns for a schedule that uses no new behaviour
+  outside those exceptions; changing `DefaultTimezone` or a `Max*`
+  limit value; removing a timezone name or changing which canonical
+  name it resolves to, including as a catalog-data correction;
+  changing which sentinel an existing failure wraps outside those
+  exceptions; adding any `require` or `tool` directive to `go.mod`
+  (runtime, test or tool dependency for consumers); raising the Go
+  floor in any form, including a patch-level `go` directive such as
+  `go 1.23.1` or a `toolchain` directive above 1.23.0; or removing,
+  moving or changing the meaning of existing fields in
+  `data/timezones.json` or moving the file. Manifest array order
+  and the `profile` format are not promised beyond field meaning,
+  so changing only those is not major.
 
 Error and panic message text is not API; sentinel identity is.
 Runtime timezone rules are not pinned, so a host tzdata change
@@ -99,17 +154,32 @@ Do not generate from a host `tzdata.zi`; its build profile is
 distributor-chosen and would split merged names into separate zones.
 Review the `data/timezones.json` diff and update the exact count pins in
 the tests deliberately. Within v1 the update may only add names and
-aliases: if the new IANA release removes a name or would change which
-canonical name an existing accepted name resolves to, preserve the
-existing resolution through a recorded override in `internal/tzgen` (for
+aliases, and that only-add rule takes precedence over correcting
+catalog data: a correction that only adds a missing name or alias is
+a minor catalog update, not a patch, and a correction that would
+remove a name or change a resolution is held for a major version. If
+the new IANA release removes a name or would change which canonical
+name an existing accepted name resolves to, preserve the existing
+resolution through a recorded override in `internal/tzgen` (for
 example keeping the previous canonical name and treating the new
-spelling as its alias), never by hand-editing generated outputs, or hold
-the change for a major version. When a catalog update is taken for
-additions, from that or a subsequent release, record the deviation in
-the changelog and `TimezoneCatalogVersion` names the source IANA release
-plus a deviation suffix for those recorded overrides; it is opaque, not
-a parseable IANA release name, and it changes only when catalog content
-changes. An IANA release that adds no names or aliases, or whose net
+spelling as its alias), never by hand-editing generated outputs, or
+hold the change for a major version. No override mechanism exists
+yet: implement it in the generator in the first release that needs
+one, and do not write docs or release notes that imply it already
+exists. If a new IANA name cannot be added without breaking v1,
+either omit it and record the omission in the deviation suffix and
+the changelog, or hold it for a major version. When a catalog update
+is taken for additions, from that or a subsequent release, record
+the deviation, including any such omission, in the changelog and
+`TimezoneCatalogVersion` names the source IANA release plus a
+deviation suffix for those recorded overrides and omissions; it is
+opaque, not a parseable IANA release name, and it changes only when
+catalog content changes. Stored schedules keep their identifier and
+identity across an update only for as long as the runtime can load
+the zone. Consumer decoders for a copied manifest must ignore
+unknown fields, including inside `profile`; array order and the
+`profile` format are not promised beyond the meaning of the
+existing fields. An IANA release that adds no names or aliases, or whose net
 effect after overrides adds none (a removal-only release preserved by
 override), needs no catalog update and no release. The manifest
 `version` field is that same opaque catalog version, deviation suffix
@@ -123,8 +193,16 @@ a catalog change.
 ## Before tagging a release
 
 Move the changelog `Unreleased` entries under the version being
-tagged, with the release date, and classify the release by the
-versioning rules above. Run `scripts/verify-module-archive.sh
-<version>` to verify the module archive contents (manifest,
-fixtures and corpus included) before tagging, then verify
-pkg.go.dev and the proxy archive after tagging.
+tagged and classify the release by the versioning rules above.
+Verify the changelog date at tagging time: it must be the actual
+tag date, so update it if tagging slips past the date written in
+the release pull request. Do not separate merging the release
+change from tagging it: the README install line advertises
+`go get github.com/hitesh22rana/wallcron@v1`, which only resolves
+once the v1 tag exists, so merge and tag as one release step and
+never leave main advertising an untagged version. Run
+`scripts/verify-module-archive.sh <version>` to verify the module
+archive contents (manifest, fixtures and corpus included) before
+tagging, then verify pkg.go.dev, the proxy archive and that
+`go get github.com/hitesh22rana/wallcron@v1` resolves after
+tagging.
