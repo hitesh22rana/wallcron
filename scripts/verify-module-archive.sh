@@ -8,10 +8,10 @@
 # Run this before tagging; after tagging, verify the proxy archive
 # and pkg.go.dev as well.
 #
-# Usage: scripts/verify-module-archive.sh [version]   (default v0.1.0)
+# Usage: scripts/verify-module-archive.sh [version]   (default v0.0.0)
 set -eu
 
-version="${1:-v0.1.0}"
+version="${1:-v0.0.0}"
 root="$(git rev-parse --show-toplevel)"
 cd "$root"
 

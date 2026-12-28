@@ -59,3 +59,17 @@ func ExampleCanonicalTimezone() {
 	fmt.Println(name, err, wallcron.TimezoneCatalogVersion())
 	// Output: America/New_York <nil> 2026f
 }
+
+func ExampleSchedule_Matches() {
+	schedule, err := wallcron.Parse("30 1 * * *", "America/New_York")
+	if err != nil {
+		panic(err)
+	}
+	// 2026-11-01 fall-back: 01:30 occurs at 05:30Z and 06:30Z; fixed
+	// fields match only the first instant.
+	fmt.Println(schedule.Matches(time.Date(2026, 11, 1, 5, 30, 0, 0, time.UTC)))
+	fmt.Println(schedule.Matches(time.Date(2026, 11, 1, 6, 30, 0, 0, time.UTC)))
+	// Output:
+	// true
+	// false
+}
