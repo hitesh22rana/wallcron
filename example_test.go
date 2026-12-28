@@ -73,3 +73,12 @@ func ExampleSchedule_Matches() {
 	// true
 	// false
 }
+
+func ExamplePrevBefore() {
+	prev, err := wallcron.PrevBefore("@daily", "America/New_York", time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC))
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(prev.Format(time.RFC3339))
+	// Output: 2026-01-02T05:00:00Z
+}
