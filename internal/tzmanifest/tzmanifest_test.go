@@ -18,9 +18,7 @@ func TestParseValid(t *testing.T) {
 	}
 }
 
-// Every case mutates an otherwise valid manifest, so removing the
-// strict decoder or any single invariant makes exactly its cases
-// parse successfully.
+// Insert invalid canonical entries before UTC so every alias still has its target.
 func TestParseRejects(t *testing.T) {
 	mutate := func(old, replacement string) string {
 		if !strings.Contains(validManifest, old) {
@@ -49,13 +47,13 @@ func TestParseRejects(t *testing.T) {
 		"null canonical":       mutate(`"canonical":["Africa/Abidjan","Asia/Kolkata","UTC"]`, `"canonical":null`),
 		"empty canonical":      mutate(`"canonical":["Africa/Abidjan","Asia/Kolkata","UTC"]`, `"canonical":[]`),
 		"missing canonical":    mutate(`"canonical":["Africa/Abidjan","Asia/Kolkata","UTC"],`, ``),
-		"null canonical name":  mutate(`"Asia/Kolkata","UTC"`, `null,"UTC"`),
-		"empty canonical name": mutate(`"Asia/Kolkata","UTC"`, `"","UTC"`),
-		"padded canonical":     mutate(`"Asia/Kolkata","UTC"`, `" Asia/Kolkata","UTC"`),
-		"duplicate canonical":  mutate(`"Asia/Kolkata","UTC"`, `"Africa/Abidjan","UTC"`),
-		"canonical case clash": mutate(`"Asia/Kolkata","UTC"`, `"africa/abidjan","UTC"`),
-		"long canonical": mutate(`"Asia/Kolkata","UTC"`,
-			`"`+strings.Repeat("A", MaxTimezoneLength+1)+`","UTC"`),
+		"null canonical name":  mutate(`"UTC"]`, `null,"UTC"]`),
+		"empty canonical name": mutate(`"UTC"]`, `"","UTC"]`),
+		"padded canonical":     mutate(`"UTC"]`, `" Asia/Kolkata","UTC"]`),
+		"duplicate canonical":  mutate(`"UTC"]`, `"Africa/Abidjan","UTC"]`),
+		"canonical case clash": mutate(`"UTC"]`, `"africa/abidjan","UTC"]`),
+		"long canonical": mutate(`"UTC"]`,
+			`"`+strings.Repeat("A", MaxTimezoneLength+1)+`","UTC"]`),
 		"null aliases":    mutate(`"aliases":[["Africa/Accra","Africa/Abidjan"],["Asia/Calcutta","Asia/Kolkata"]]`, `"aliases":null`),
 		"empty aliases":   mutate(`"aliases":[["Africa/Accra","Africa/Abidjan"],["Asia/Calcutta","Asia/Kolkata"]]`, `"aliases":[]`),
 		"missing aliases": mutate(`,"aliases":[["Africa/Accra","Africa/Abidjan"],["Asia/Calcutta","Asia/Kolkata"]]`, ``),
@@ -92,20 +90,21 @@ func TestParseRejects(t *testing.T) {
 		"missing excluded":      mutate(`"excludedFiles":["backzone"],`, ``),
 		"empty excluded file":   mutate(`"excludedFiles":["backzone"]`, `"excludedFiles":[""]`),
 		"file also excluded":    mutate(`"excludedFiles":["backzone"]`, `"excludedFiles":["africa"]`),
-		"space canonical":       mutate(`"Asia/Kolkata","UTC"`, `"UT C","UTC"`),
-		"control canonical":     mutate(`"Asia/Kolkata","UTC"`, `"UT\u0001C","UTC"`),
-		"unicode canonical":     mutate(`"Asia/Kolkata","UTC"`, `"\u00dcTC","UTC"`),
-		"dot canonical":         mutate(`"Asia/Kolkata","UTC"`, `"UT.C","UTC"`),
-		"empty segment":         mutate(`"Asia/Kolkata","UTC"`, `"Etc//UTC","UTC"`),
-		"trailing slash":        mutate(`"Asia/Kolkata","UTC"`, `"UTC/","UTC"`),
-		"host canonical":        mutate(`"Asia/Kolkata","UTC"`, `"Factory","UTC"`),
+		"space canonical":       mutate(`"UTC"]`, `"UT C","UTC"]`),
+		"control canonical":     mutate(`"UTC"]`, `"UT\u0001C","UTC"]`),
+		"unicode canonical":     mutate(`"UTC"]`, `"\u00dcTC","UTC"]`),
+		"dot canonical":         mutate(`"UTC"]`, `"UT.C","UTC"]`),
+		"leading slash":         mutate(`"UTC"]`, `"/UTC","UTC"]`),
+		"empty segment":         mutate(`"UTC"]`, `"Etc//UTC","UTC"]`),
+		"trailing slash":        mutate(`"UTC"]`, `"UTC/","UTC"]`),
+		"host canonical":        mutate(`"UTC"]`, `"Factory","UTC"]`),
 		"space alias":           mutate(`["Asia/Calcutta","Asia/Kolkata"]`, `["Asia/ Calcutta","Asia/Kolkata"]`),
 		"host alias":            mutate(`["Asia/Calcutta","Asia/Kolkata"]`, `["Local","Asia/Kolkata"]`),
 		"posix alias":           mutate(`["Asia/Calcutta","Asia/Kolkata"]`, `["posix/Asia/Kolkata","Asia/Kolkata"]`),
 		"right alias":           mutate(`["Asia/Calcutta","Asia/Kolkata"]`, `["right/Asia/Kolkata","Asia/Kolkata"]`),
 		"case-variant target":   mutate(`["Africa/Accra","Africa/Abidjan"]`, `["Africa/Accra","africa/abidjan"]`),
 		"padded profile notes":  mutate(`"notes":"n"`, `"notes":" n"`),
-		"uppercase host":        mutate(`"Asia/Kolkata","UTC"`, `"FACTORY","UTC"`),
+		"uppercase host":        mutate(`"UTC"]`, `"FACTORY","UTC"]`),
 		"uppercase posix":       mutate(`["Asia/Calcutta","Asia/Kolkata"]`, `["POSIX/UTC","Asia/Kolkata"]`),
 		"bare posix":            mutate(`["Asia/Calcutta","Asia/Kolkata"]`, `["posix","Asia/Kolkata"]`),
 		"bare right":            mutate(`["Asia/Calcutta","Asia/Kolkata"]`, `["right","Asia/Kolkata"]`),
