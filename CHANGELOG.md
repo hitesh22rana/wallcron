@@ -9,7 +9,7 @@ catalog versions are listed explicitly.
 
 ### Added
 
-- API: deterministic `Parse`, `ValidateAt`, `Next`, `Prev`,
+- API: deterministic `Parse`, `IsZero`, `ValidateAt`, `Next`, `Prev`,
   `NextN`, `Between`, `Matches`, `NextAfter`, `PrevBefore`,
   `Expression`, `Timezone`, `Location`, `String`, `Canonical`
   (method and package level, `wc1:` versioned), `Equal`,
@@ -58,6 +58,13 @@ catalog versions are listed explicitly.
 
 ### Fixed
 
+- A nil or zero `Schedule` no longer panics everywhere: `IsZero`
+  detects it, `ValidateAt` returns `ErrInvalidSchedule` for a nil or
+  zero receiver and the marshal methods for a zero `Schedule`, and
+  `String` and `Equal` are total. The remaining methods, which have
+  no error channel, still panic, since a lying zero return would
+  silently disable a job. The `ErrInvalidSchedule` message is now
+  `wallcron: invalid schedule`.
 - The reserved zero instant is never returned as an occurrence, and
   anchors before it find the next supported occurrence instead of
   reporting `ErrNoOccurrence`.
