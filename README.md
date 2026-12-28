@@ -556,21 +556,20 @@ makes an existing type satisfy such an interface.
   value preserves current behaviour, and `Options` stays comparable so
   it remains usable as a map key; a new `Fields` field may be non-zero
   for schedules that already exist, so a snapshot comparison can
-  legitimately change in a minor release. Existing policy
-  constants keep their numeric
-  values and serialized names, with new constants only appended and
-  only taking effect when explicitly selected, and new sentinel
-  errors appear only for new failure modes. A minor release does not
-  add exported fields to `Schedule`, which stays opaque, and does not
-  add new mutable exported variables other than sentinel errors.
-  No method is added to an existing type in the encoding, formatting
-  or logging families where it is not already present: `String`,
-  `Format`, `GoString` or `Error`; any `Marshal*` or `Unmarshal*`
-  method; `GobEncode`, `GobDecode`, `AppendText` or `AppendBinary`;
-  `LogValue` (`log/slog.LogValuer`); `Value` or `Scan`
-  (`database/sql/driver.Valuer` and `sql.Scanner`); or `IsZero`,
-  which encoding packages consult for `omitzero`. Adding one of
-  those, like changing an existing method's receiver between value
+  legitimately change in a minor release. Existing policy constants keep
+  their numeric values and serialized names, with new constants only
+  appended and only taking effect when explicitly selected, and new
+  sentinel errors appear only for new failure modes. A minor release
+  does not add exported fields to `Schedule`, which stays opaque, and
+  does not add new mutable exported variables other than sentinel
+  errors. No method is added to an existing type in the encoding,
+  formatting or logging families where it is not already present:
+  `String`, `Format`, `GoString` or `Error`; any `Marshal*` or
+  `Unmarshal*` method; `GobEncode`, `GobDecode`, `AppendText` or
+  `AppendBinary`; `LogValue` (`log/slog.LogValuer`); `Value` or `Scan`
+  (`database/sql/driver.Valuer` and `sql.Scanner`); or `IsZero`, which
+  encoding packages consult for `omitzero`. Adding one of those, like
+  changing an existing method's receiver between value
   and pointer, is a major version, because it silently changes how
   existing values encode, format or log. `DefaultTimezone` and the
   `Max*` limit constants do not change value within v1.
