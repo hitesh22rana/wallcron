@@ -10,19 +10,25 @@ import "time"
 // continues to the next occurrence. Occurrences before it are supported.
 //
 // The search walks wall-clock dates in the schedule's timezone, starting
-// at the reference time's local date: one date earlier for a
-// both-folds schedule, whose second-fold occurrence can belong to the
+// at the reference time's local date: one date earlier for a schedule
+// whose occurrences can belong to the previous wall date (a both-folds
+// or second-fold schedule, whose later fold occurrence can belong to the
 // previous wall date when the ambiguous interval crosses midnight
 // (America/Goose_Bay fell back 00:01 to 23:01 in 2010, so an
 // every-minute schedule anchored at 00:00 first-fold next fires at
-// 23:01 second-fold on the previous date); within each matching date
-// it walks the sorted hour/minute combinations. Wall times in a
-// daylight-saving gap have no instant and are skipped that day.
-// Ambiguous wall times during fall-back fire at both instants when the
-// minute or hour field carries the star bit, keeping an every-minute
-// or hourly cadence through the repeated hour, and at their earlier
-// instant only when both fields are fixed, so a fixed-time schedule
-// runs once even when the reference time sits inside the repeated hour.
+// 23:01 second-fold on the previous date), and for a gap-shifted
+// schedule, whose shifted occurrence can land on the anchor's date
+// from the previous wall date (a fully skipped day shifted forward);
+// within each matching date it walks the sorted hour/minute
+// combinations. Wall times in a daylight-saving gap follow the gap
+// policy: skipped by default, or shifted forward or backward by the
+// length of the gap. Ambiguous wall times during fall-back follow the
+// fold policy: by default both instants when the minute or hour field
+// carries the star bit, keeping an every-minute or hourly cadence
+// through the repeated hour, and their earlier instant only when both
+// fields are fixed, so a fixed-time schedule runs once even when the
+// reference time sits inside the repeated hour; FoldFirst, FoldSecond
+// and FoldBoth override that rule.
 // The earliest firing instant strictly after after wins; candidate
 // instants are compared as instants, not in wall order, because wall
 // order interleaves the folds: examining 01:00 before 01:59 in wall
@@ -62,12 +68,12 @@ func (s *Schedule) nextWithin(after time.Time, horizon int) time.Time {
 	year, month, day := reference.Date()
 	weekday := int(reference.Weekday())
 	offset := 0
-	if firesBothFolds(s.fields) {
-		// A second-fold occurrence on the previous wall date can
-		// still lie ahead when the ambiguous interval crosses
-		// midnight; examine that date too. The offset starts at -1
-		// so the horizon still ends one Gregorian cycle after the
-		// reference date.
+	if firesBothFolds(s.fields) || s.options != (Options{}) {
+		// A later-fold or gap-shifted occurrence on the previous
+		// wall date can still lie ahead when the ambiguous interval
+		// crosses midnight or a skipped day shifts forward; examine
+		// that date too. The offset starts at -1 so the horizon
+		// still ends one Gregorian cycle after the reference date.
 		previous := time.Date(year, month, day-1, 0, 0, 0, 0, time.UTC)
 		year, month, day = previous.Date()
 		weekday = (weekday + 6) % 7
@@ -129,10 +135,9 @@ func (s *Schedule) nextWithin(after time.Time, horizon int) time.Time {
 // (America/Goose_Bay fell back 00:01 to 22:01 in 1988, so an
 // every-minute schedule anchored at the transition instant, local
 // 22:01 second-fold on the previous date, last fired at 00:00
-// first-fold on the next date). Gap and fold rules are
-// exactly Next's: gap wall times do not occur, ambiguous wall times
-// occur at both instants when the minute or hour field carries the star
-// bit, and at their earlier instant only when both fields are fixed.
+// first-fold on the next date; a gap-shifted occurrence can likewise
+// belong to that later wall date, shifted backward into the anchor's
+// date). Gap and fold rules are exactly Next's, policies included.
 // The latest firing instant strictly before before wins; candidate
 // instants are compared as instants, not in wall order, because wall
 // order interleaves the folds. The search keeps the latest candidate
@@ -154,7 +159,8 @@ func (s *Schedule) prevWithin(before time.Time, horizon int) time.Time {
 	// Always examine one later wall date first: a first-fold
 	// occurrence can belong to it while the anchor sits in the second
 	// fold of the previous evening, for fixed schedules too, unlike
-	// Next where only both-folds schedules need the earlier date.
+	// Next where the earlier date is examined only for both-folds and
+	// non-default-policy schedules.
 	next := time.Date(year, month, day+1, 0, 0, 0, 0, time.UTC)
 	year, month, day = next.Date()
 	weekday = (weekday + 1) % 7
@@ -211,32 +217,39 @@ func prevDateExhausted(dayStart, best time.Time) bool {
 func (s *Schedule) prevOnDay(year int, month time.Month, day int, before time.Time) time.Time {
 	dayStart := time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
 	segments := dayOffsetSegments(dayStart, s.location)
-	if len(segments) == 1 &&
-		!dayStart.Add(-time.Duration(segments[0].offset)*time.Second).Before(before) {
-		return time.Time{}
+	if len(segments) == 1 {
+		return s.prevSingleSegment(dayStart, segments, before)
 	}
-	bothFolds := firesBothFolds(s.fields)
 	var best time.Time
+	fast := s.defaultShaped()
+	firstOnly := s.selection == foldFirstOnly
 	hours := s.fields[hourField].values
 	minutes := s.fields[minuteField].values
 	for hi := len(hours) - 1; hi >= 0; hi-- {
 		for mi := len(minutes) - 1; mi >= 0; mi-- {
 			wall := dayStart.Add(time.Duration(hours[hi])*time.Hour + time.Duration(minutes[mi])*time.Minute)
-			for i := range segments {
-				candidate, ok := segmentCandidate(wall, segments, i)
-				if !ok {
-					continue
-				}
-				if candidate.Before(before) && laterOccurrence(candidate, best) {
-					best = candidate
-					if len(segments) == 1 {
-						return best.UTC()
+			if fast {
+				// Default-shaped fast path: loop the segments
+				// directly, as before policies existed.
+				for i := range segments {
+					candidate, ok := segmentCandidate(wall, segments, i)
+					if !ok {
+						continue
+					}
+					if candidate.Before(before) && laterOccurrence(candidate, best) {
+						best = candidate
+					}
+					if firstOnly {
+						break
 					}
 				}
-				if !bothFolds {
-					break
-				}
+				continue
 			}
+			s.eachWallCandidate(wall, segments, func(candidate time.Time) {
+				if candidate.Before(before) && laterOccurrence(candidate, best) {
+					best = candidate
+				}
+			})
 		}
 	}
 	return best.UTC()
@@ -281,9 +294,10 @@ func isLeapYear(year int) bool {
 // Under each segment's offset a wall time maps to one candidate
 // instant, which occurs exactly when it lies inside that segment: a
 // wall time in a spring-forward gap (or on a skipped day) yields no
-// candidate, and an ambiguous fall-back wall time yields one per
-// segment. Both-folds schedules consider every occurring candidate;
-// fixed-time schedules only the first (see foldMode). On a date with an
+// candidate of its own, and an ambiguous fall-back wall time yields
+// one per segment. The fold policy selects among occurring candidates
+// and the gap policy decides a wall time with none (see
+// eachWallCandidate). On a date with an
 // offset transition every combination is examined and the earliest candidate
 // strictly after after wins, because wall order is not instant order
 // across a fold: examining 01:00 before 01:59 in wall order encounters
@@ -296,30 +310,35 @@ func isLeapYear(year int) bool {
 func (s *Schedule) nextOnDay(year int, month time.Month, day int, after time.Time) time.Time {
 	dayStart := time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
 	segments := dayOffsetSegments(dayStart, s.location)
-	if len(segments) == 1 &&
-		!dayStart.Add(24*time.Hour-time.Duration(segments[0].offset)*time.Second).After(after) {
-		return time.Time{}
+	if len(segments) == 1 {
+		return s.nextSingleSegment(dayStart, segments, after)
 	}
-	bothFolds := firesBothFolds(s.fields)
 	var best time.Time
+	fast := s.defaultShaped()
+	firstOnly := s.selection == foldFirstOnly
 	for _, hour := range s.fields[hourField].values {
 		for _, minute := range s.fields[minuteField].values {
 			wall := dayStart.Add(time.Duration(hour)*time.Hour + time.Duration(minute)*time.Minute)
-			for i := range segments {
-				candidate, ok := segmentCandidate(wall, segments, i)
-				if !ok {
-					continue
-				}
-				if candidate.After(after) && earlierOccurrence(candidate, best) {
-					best = candidate
-					if len(segments) == 1 {
-						return best.UTC()
+			if fast {
+				for i := range segments {
+					candidate, ok := segmentCandidate(wall, segments, i)
+					if !ok {
+						continue
+					}
+					if candidate.After(after) && earlierOccurrence(candidate, best) {
+						best = candidate
+					}
+					if firstOnly {
+						break
 					}
 				}
-				if !bothFolds {
-					break
-				}
+				continue
 			}
+			s.eachWallCandidate(wall, segments, func(candidate time.Time) {
+				if candidate.After(after) && earlierOccurrence(candidate, best) {
+					best = candidate
+				}
+			})
 		}
 	}
 	return best.UTC()
@@ -393,14 +412,20 @@ func dayOffsetSegments(dayStart time.Time, location *time.Location) []offsetSegm
 // Alignment is by local wall time: the instant's local second and
 // nanosecond must be zero, so a historical offset with seconds (for
 // example midnight in Europe/Paris in 1890, 23:50:39Z) still matches.
-// A repeated wall time matches at both instants when the minute or
-// hour field carries the star bit, and only at its first instant when
-// both are fixed, exactly as Next enumerates occurrences. The reserved
-// zero instant never matches.
+// A repeated wall time matches at the instants the fold policy selects
+// (by default both for star minute or hour fields, only the first when
+// both are fixed), exactly as Next enumerates occurrences. A
+// gap-shifted occurrence matches at its shifted instant, whose local
+// wall time is the scheduled wall time moved by the length of the gap
+// and need not itself satisfy the fields. The reserved zero instant
+// never matches.
 func (s *Schedule) Matches(instant time.Time) bool {
 	s.mustValid()
 	if instant.IsZero() {
 		return false
+	}
+	if s.options.Gap != GapSkip {
+		return s.matchesShifted(instant)
 	}
 	local := instant.In(s.location)
 	if local.Second() != 0 || local.Nanosecond() != 0 {
@@ -412,34 +437,195 @@ func (s *Schedule) Matches(instant time.Time) bool {
 		!s.matchesDay(local.Day(), int(local.Weekday())) {
 		return false
 	}
-	if firesBothFolds(s.fields) {
+	if s.selection == foldEvery {
 		return true
 	}
-	// Fixed fields fire only at the first instant of a repeated wall
-	// time, so the instant must be the earliest candidate for its wall
-	// time under the date's offset segments (the same candidate rule
-	// nextOnDay applies).
-	return s.firstWallCandidate(local).Equal(instant)
-}
-
-// firstWallCandidate returns the earliest instant with the given local
-// wall time (minute precision) in the schedule's timezone.
-func (s *Schedule) firstWallCandidate(local time.Time) time.Time {
+	// A first- or second-fold schedule matches only at the selected
+	// instant of a repeated wall time, so the instant must be one of
+	// the candidates the fold policy selects for its wall time under
+	// the date's offset segments (the same candidate rule nextOnDay
+	// applies).
 	year, month, day := local.Date()
 	dayStart := time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
 	wall := dayStart.Add(time.Duration(local.Hour())*time.Hour + time.Duration(local.Minute())*time.Minute)
-	segments := dayOffsetSegments(dayStart, s.location)
-	// Valid candidates lie in disjoint chronological segment
-	// intervals, so they ascend in segment order and the first valid
-	// candidate is the earliest.
-	var first time.Time
-	for i := range segments {
-		if candidate, ok := segmentCandidate(wall, segments, i); ok {
-			first = candidate
-			break
+	matched := false
+	s.eachWallCandidate(wall, dayOffsetSegments(dayStart, s.location), func(candidate time.Time) {
+		if candidate.Equal(instant) {
+			matched = true
+		}
+	})
+	return matched
+}
+
+// matchesShifted is Matches for a gap-shifted schedule. The shifted
+// instant's local reading can fall on the wall date before or after
+// the scheduled wall date (a fully skipped day shifts by a day), and
+// its local second need not be zero when the gap length is not a
+// whole number of minutes, so field alignment on the local reading
+// cannot decide it. Instead the candidate wall times are derived
+// from the instant: an occurrence instant is its wall time read at
+// one of the neighboring segment offsets (the segment offset for a
+// wall time that occurs, the pre-transition offset for a forward
+// shift, the post-transition offset for a backward shift), so each
+// distinct offset around the instant yields one candidate wall time
+// to check against the fields and the candidate rule Next applies.
+func (s *Schedule) matchesShifted(instant time.Time) bool {
+	local := instant.In(s.location)
+	year, month, day := local.Date()
+	dayStart := time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
+	for _, segment := range dayOffsetSegments(dayStart, s.location) {
+		wall := instant.Add(time.Duration(segment.offset) * time.Second)
+		if wall.Second() != 0 || wall.Nanosecond() != 0 {
+			continue
+		}
+		wallYear, wallMonth, wallDay := wall.Date()
+		if !s.fields[minuteField].contains(wall.Minute()) ||
+			!s.fields[hourField].contains(wall.Hour()) ||
+			!s.fields[monthField].contains(int(wallMonth)) ||
+			!s.matchesDay(wallDay, int(wall.Weekday())) {
+			continue
+		}
+		wallStart := time.Date(wallYear, wallMonth, wallDay, 0, 0, 0, 0, time.UTC)
+		matched := false
+		s.eachWallCandidate(wall, dayOffsetSegments(wallStart, s.location), func(candidate time.Time) {
+			if candidate.Equal(instant) {
+				matched = true
+			}
+		})
+		if matched {
+			return true
 		}
 	}
-	return first
+	return false
+}
+
+// nextSingleSegment is nextOnDay for a date with one offset segment:
+// candidates ascend with wall time, so the first past after wins, and
+// a date lying wholly at or before after needs no scan. Every policy
+// agrees here, since each wall time occurs exactly once.
+func (s *Schedule) nextSingleSegment(dayStart time.Time, segments []offsetSegment, after time.Time) time.Time {
+	if !dayStart.Add(24*time.Hour - time.Duration(segments[0].offset)*time.Second).After(after) {
+		return time.Time{}
+	}
+	for _, hour := range s.fields[hourField].values {
+		for _, minute := range s.fields[minuteField].values {
+			wall := dayStart.Add(time.Duration(hour)*time.Hour + time.Duration(minute)*time.Minute)
+			candidate, _ := segmentCandidate(wall, segments, 0)
+			if candidate.After(after) && !candidate.IsZero() {
+				return candidate.UTC()
+			}
+		}
+	}
+	return time.Time{}
+}
+
+// prevSingleSegment mirrors nextSingleSegment in reverse.
+func (s *Schedule) prevSingleSegment(dayStart time.Time, segments []offsetSegment, before time.Time) time.Time {
+	if !dayStart.Add(-time.Duration(segments[0].offset) * time.Second).Before(before) {
+		return time.Time{}
+	}
+	hours := s.fields[hourField].values
+	minutes := s.fields[minuteField].values
+	for hi := len(hours) - 1; hi >= 0; hi-- {
+		for mi := len(minutes) - 1; mi >= 0; mi-- {
+			wall := dayStart.Add(time.Duration(hours[hi])*time.Hour + time.Duration(minutes[mi])*time.Minute)
+			candidate, _ := segmentCandidate(wall, segments, 0)
+			if candidate.Before(before) && !candidate.IsZero() {
+				return candidate.UTC()
+			}
+		}
+	}
+	return time.Time{}
+}
+
+// defaultShaped reports whether the schedule's policies reduce to
+// the pre-policy candidate rule (gap wall times skipped, fold
+// instants first-only or every), so nextOnDay and prevOnDay can loop
+// the segments directly instead of collecting candidates.
+func (s *Schedule) defaultShaped() bool {
+	return s.options.Gap == GapSkip && s.selection != foldSecondOnly
+}
+
+// eachWallCandidate emits the occurrence instants of one wall time
+// (a UTC container at minute precision) under the date's offset
+// segments, applying the fold and gap policies. A wall time that
+// occurs once emits that instant under every fold policy. A repeated
+// wall time emits its first, second or every instant per the fold
+// policy. A wall time in a gap emits nothing under GapSkip, or the
+// instant shifted by the length of the gap under GapShiftForward
+// (the wall time read at the pre-transition offset, landing after
+// the transition) and GapShiftBackward (read at the post-transition
+// offset, landing before it).
+func (s *Schedule) eachWallCandidate(wall time.Time, segments []offsetSegment, emit func(time.Time)) {
+	var valid [4]time.Time
+	var extra []time.Time
+	count := 0
+	for i := range segments {
+		candidate, ok := segmentCandidate(wall, segments, i)
+		if !ok {
+			continue
+		}
+		if count < len(valid) {
+			valid[count] = candidate
+		} else {
+			extra = append(extra, candidate)
+		}
+		count++
+	}
+	if count == 0 {
+		if candidate, ok := s.gapCandidate(wall, segments); ok {
+			emit(candidate)
+		}
+		return
+	}
+	at := func(index int) time.Time {
+		if index < len(valid) {
+			return valid[index]
+		}
+		return extra[index-len(valid)]
+	}
+	switch s.selection {
+	case foldEvery:
+		for index := 0; index < count; index++ {
+			emit(at(index))
+		}
+	case foldSecondOnly:
+		if count == 1 {
+			emit(at(0))
+		} else {
+			emit(at(1))
+		}
+	case foldFirstOnly:
+		emit(at(0))
+	}
+}
+
+// gapCandidate returns the shifted instant of a wall time that falls
+// in a spring-forward gap between two offset segments, under the gap
+// policy. The gap is the wall interval the transition jumps over:
+// from the transition instant read at the old offset to the same
+// instant read at the new, larger offset.
+func (s *Schedule) gapCandidate(wall time.Time, segments []offsetSegment) (time.Time, bool) {
+	if s.options.Gap == GapSkip {
+		return time.Time{}, false
+	}
+	for i := 0; i+1 < len(segments); i++ {
+		before, after := segments[i].offset, segments[i+1].offset
+		if after <= before {
+			continue
+		}
+		transition := segments[i+1].start
+		gapStart := transition.Add(time.Duration(before) * time.Second)
+		gapEnd := transition.Add(time.Duration(after) * time.Second)
+		if wall.Before(gapStart) || !wall.Before(gapEnd) {
+			continue
+		}
+		if s.options.Gap == GapShiftForward {
+			return wall.Add(-time.Duration(before) * time.Second), true
+		}
+		return wall.Add(-time.Duration(after) * time.Second), true
+	}
+	return time.Time{}, false
 }
 
 // segmentCandidate maps a wall time under segments[i]'s offset and

@@ -29,4 +29,9 @@ var (
 	// ErrInvalidExpression or ErrInvalidTimezone. It also reports
 	// unmarshaling into a nil *Schedule receiver.
 	ErrInvalidSchedule = errors.New("wallcron: invalid serialized schedule")
+	// ErrInvalidOptions reports an out-of-range FoldPolicy or
+	// GapPolicy value passed to ParseWithOptions,
+	// CanonicalWithOptions, NextAfterWithOptions or
+	// PrevBeforeWithOptions.
+	ErrInvalidOptions = errors.New("wallcron: invalid options")
 )
