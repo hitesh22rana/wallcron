@@ -115,6 +115,38 @@ func BenchmarkWorstCases(b *testing.B) {
 				_, _ = wallcron.PrevBefore(tc.expression, tc.timezone, tc.after) //nolint:errcheck // either outcome is valid, see above
 			}
 		})
+		b.Run("NextN/"+tc.name, func(b *testing.B) {
+			schedule, err := wallcron.Parse(tc.expression, tc.timezone)
+			if err != nil {
+				b.Fatalf("Parse(%q, %q): %v", tc.expression, tc.timezone, err)
+			}
+			for i := 0; i < b.N; i++ {
+				// An impossible schedule stops at the first step;
+				// any other returns all ten.
+				if got := schedule.NextN(tc.after, 10); (len(got) == 0) != tc.wantNoOccurrence {
+					b.Fatalf("NextN(%q, %q) = %d occurrences, wantNoOccurrence %v", tc.expression, tc.timezone, len(got), tc.wantNoOccurrence)
+				}
+			}
+		})
+		b.Run("Between/"+tc.name, func(b *testing.B) {
+			schedule, err := wallcron.Parse(tc.expression, tc.timezone)
+			if err != nil {
+				b.Fatalf("Parse(%q, %q): %v", tc.expression, tc.timezone, err)
+			}
+			end := tc.after.AddDate(500, 0, 0)
+			for i := 0; i < b.N; i++ {
+				count := 0
+				for range schedule.Between(tc.after, end) {
+					count++
+					if count == 10 {
+						break
+					}
+				}
+				if (count == 0) != tc.wantNoOccurrence {
+					b.Fatalf("Between(%q, %q) = %d occurrences, wantNoOccurrence %v", tc.expression, tc.timezone, count, tc.wantNoOccurrence)
+				}
+			}
+		})
 		b.Run("NextAfter/"+tc.name, func(b *testing.B) {
 			for i := 0; i < b.N; i++ {
 				_, err := wallcron.NextAfter(tc.expression, tc.timezone, tc.after)
