@@ -309,7 +309,10 @@ func TestScheduleUnmarshalSuccessPaths(t *testing.T) {
 	if loaded.Expression() != "@daily" || loaded.Timezone() != "UTC" {
 		t.Errorf("load over valid = %v, want @daily @ UTC", loaded)
 	}
-	anchor := time.Date(2026, 12, 28, 0, 0, 0, 0, time.UTC)
+	// Friday anchor: the next daily occurrence is Saturday, which the
+	// previous MON-FRI restriction would skip if its weekday field
+	// survived the overwrite.
+	anchor := time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC)
 	freshDaily, err := wallcron.Parse("@daily", "UTC")
 	if err != nil {
 		t.Fatalf("Parse fresh daily: %v", err)
@@ -317,7 +320,7 @@ func TestScheduleUnmarshalSuccessPaths(t *testing.T) {
 	if !loaded.Equal(freshDaily) || loaded.Canonical() != freshDaily.Canonical() {
 		t.Errorf("canonical after JSON overwrite = %s, want %s", loaded.Canonical(), freshDaily.Canonical())
 	}
-	if got, want := loaded.Next(anchor), time.Date(2026, 12, 29, 0, 0, 0, 0, time.UTC); !got.Equal(want) {
+	if got, want := loaded.Next(anchor), time.Date(2026, 12, 26, 0, 0, 0, 0, time.UTC); !got.Equal(want) {
 		t.Errorf("Next after JSON overwrite = %v, want %v (stale fields?)", got, want)
 	}
 	if err = loaded.UnmarshalText([]byte(" @hourly @  Asia/Kolkata ")); err != nil {
