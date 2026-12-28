@@ -196,7 +196,8 @@ signature, underlying-type, constant-typedness or method-receiver
 other than a sentinel error, no method added to an existing type,
 where not already present, in the encoding, formatting or logging
 families (`String`, `Format`, `GoString`, `Error`, any `Marshal*`
-or `Unmarshal*`, `LogValue` for `log/slog.LogValuer`, `Value` or
+or `Unmarshal*`, `GobEncode`, `GobDecode`, `AppendText`,
+`AppendBinary`, `LogValue` for `log/slog.LogValuer`, `Value` or
 `Scan` for `database/sql/driver.Valuer` and `sql.Scanner`, `IsZero`
 for `omitzero`), no documented semantics change (including
 concurrency, immutability, snapshot and copy semantics, `String`

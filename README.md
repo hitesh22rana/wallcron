@@ -544,7 +544,8 @@ makes an existing type satisfy such an interface.
   No method is added to an existing type in the encoding, formatting
   or logging families where it is not already present: `String`,
   `Format`, `GoString` or `Error`; any `Marshal*` or `Unmarshal*`
-  method; `LogValue` (`log/slog.LogValuer`); `Value` or `Scan`
+  method; `GobEncode`, `GobDecode`, `AppendText` or `AppendBinary`;
+  `LogValue` (`log/slog.LogValuer`); `Value` or `Scan`
   (`database/sql/driver.Valuer` and `sql.Scanner`); or `IsZero`,
   which encoding packages consult for `omitzero`. Adding one of
   those, like changing an existing method's receiver between value

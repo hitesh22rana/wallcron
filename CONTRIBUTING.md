@@ -112,8 +112,9 @@ every change before implementing it:
   new mutable exported variable other than a sentinel error; adding
   a method to an existing type, where not already present, in the
   encoding, formatting or logging families (`String`, `Format`,
-  `GoString`, `Error`, any `Marshal*` or `Unmarshal*`, `LogValue`
-  for `log/slog.LogValuer`, `Value` or `Scan` for
+  `GoString`, `Error`, any `Marshal*` or `Unmarshal*`, `GobEncode`,
+  `GobDecode`, `AppendText`, `AppendBinary`, `LogValue` for
+  `log/slog.LogValuer`, `Value` or `Scan` for
   `database/sql/driver.Valuer` and `sql.Scanner`, or `IsZero` for
   `omitzero`); changing documented semantics (including concurrency,
   immutability, snapshot and copy semantics, `String`

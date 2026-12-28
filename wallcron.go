@@ -105,7 +105,8 @@
 // Schedule, new mutable exported variables other than sentinel
 // errors, and methods on an existing type, where not already
 // present, in the encoding, formatting or logging families (String,
-// Format, GoString, Error, any Marshal* or Unmarshal*, LogValue for
+// Format, GoString, Error, any Marshal* or Unmarshal*, GobEncode,
+// GobDecode, AppendText, AppendBinary, LogValue for
 // log/slog.LogValuer, Value or Scan for database/sql/driver.Valuer
 // and sql.Scanner, or IsZero for omitzero). Removing, renaming or
 // retyping an exported struct field, changing a type's underlying
