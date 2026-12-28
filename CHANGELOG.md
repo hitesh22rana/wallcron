@@ -1,23 +1,44 @@
 # Changelog
 
-All notable changes to wallcron are recorded here. Catalog updates are
-classified by impact (added name, removed name, changed canonical
-identity), not automatically patch; canonicalization changes between
-catalog versions are listed explicitly.
+All notable changes to wallcron are recorded here, following semantic
+versioning. Within the v1 line, catalog updates only add names and
+aliases in minor releases; they never remove an accepted name or
+change which canonical name it resolves to, so stored schedules and
+`wc1` identities survive catalog updates.
 
 ## Unreleased
 
+## v1.0.0 - 2026-12-29
+
+First stable release. The exported API, the documented semantics
+contract, the serialized form and the `wc1` canonical identity are
+stable for the whole v1 line: minor releases may add API and opt-in
+behaviour, and anything breaking requires a v2 module. See
+"Versioning and stability" in the README for the exact guarantees and
+their limits (runtime timezone rules are not pinned, error message
+text is not API, and bug fixes may correct output that contradicted
+the contract).
+
 ### Added
 
-- API: deterministic `Parse`, `IsZero`, `ValidateAt`, `Next`, `Prev`,
-  `NextN`, `Between`, `Matches`, `NextAfter`, `PrevBefore`,
-  `Expression`, `Timezone`, `Location`, `String`, `Canonical`
-  (method and package level, `wc1:` versioned), `Equal`,
+- API: the `Schedule`, `Options` and `Fields` types, the
+  `DefaultTimezone`, `MaxExpressionLength`, `MaxTimezoneLength` and
+  `MaxStep` constants, deterministic `Parse`, `IsZero`, `ValidateAt`,
+  `Next`, `Prev`, `NextN`, `Between`, `Matches`, `NextAfter`,
+  `PrevBefore`, `Expression`, `Timezone`, `Location`, `String`,
+  `Canonical` (method and package level, `wc1:` versioned), `Equal`,
   `CanonicalTimezone`, `Timezones`, `TimezoneCatalogVersion`, and
   `MarshalJSON`/`UnmarshalJSON`/`MarshalText`/`UnmarshalText`
   serialization as expression plus timezone plus non-default policies
   (JSON object or `<expression> @ <timezone>` text), strict in
-  structure and loading through `ParseWithOptions`.
+  structure and loading through `ParseWithOptions`. A nil or zero
+  `Schedule` is invalid and detectable with `IsZero`: `ValidateAt`
+  returns `ErrInvalidSchedule` for a nil or zero receiver and the
+  marshal methods for a zero `Schedule`, `String` and `Equal` are
+  total, the unmarshal methods populate a zero receiver, and the
+  remaining methods panic rather than return a lying zero that would
+  silently disable a job. The reserved zero instant is never
+  returned as an occurrence.
 - Field introspection: `Fields()` returns sorted canonical value
   sets and the semantic star bits as fresh copies; `Seconds` is nil
   for a five-field schedule.
@@ -55,16 +76,3 @@ catalog versions are listed explicitly.
   run in Windows CI with runtime zoneinfo hidden, proving
   `ErrTimezoneUnavailable` without embedded data and success with
   `time/tzdata` imported.
-
-### Fixed
-
-- A nil or zero `Schedule` no longer panics everywhere: `IsZero`
-  detects it, `ValidateAt` returns `ErrInvalidSchedule` for a nil or
-  zero receiver and the marshal methods for a zero `Schedule`, and
-  `String` and `Equal` are total. The remaining methods, which have
-  no error channel, still panic, since a lying zero return would
-  silently disable a job. The `ErrInvalidSchedule` message is now
-  `wallcron: invalid schedule`.
-- The reserved zero instant is never returned as an occurrence, and
-  anchors before it find the next supported occurrence instead of
-  reporting `ErrNoOccurrence`.

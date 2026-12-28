@@ -18,6 +18,14 @@ next := schedule.Next(time.Now()) // first occurrence strictly after, in UTC
 Module: `github.com/hitesh22rana/wallcron`. Go 1.23 or later. Standard
 library only.
 
+```sh
+go get github.com/hitesh22rana/wallcron@v1
+```
+
+Version 1 is the stable API: see [Versioning and
+stability](#versioning-and-stability) for what is guaranteed within
+the v1 line and what requires a new major version.
+
 ## Why
 
 Most cron libraries answer "when does this fire" for a daemon. wallcron
@@ -197,8 +205,7 @@ Field whitespace normalizes through `Parse`, so padded values
 load, but an empty or whitespace-only field is structural and
 never falls back to UTC. The form carries no version marker: a
 default schedule is an expression plus a timezone, and a policy or
-seconds field
-or suffix is a breaking change for older readers, which reject
+seconds field or suffix is rejected by older readers, which reject
 unknown fields rather than guessing, so a policy or seconds schedule
 never silently loads as a default one. A six-field expression without
 the seconds marker is likewise rejected on load. In JSON, `null` into a `Schedule` value field
@@ -393,23 +400,32 @@ timezone rules, but the converse is false.
   policy, the fold token records the effective behavior, and the
   seconds set renders only when it is not exactly `{0}`.
 
-Stability: the `wc1` encoding and normalization are stable; a future
-normalization change is `wc2`, never a silent `wc1` change. Catalog
-identity changes (a canonical name becoming an alias, or the reverse)
-can still change a `wc1` string and are called out in release notes.
+Stability: the `wc1` encoding and normalization are stable for the
+whole v1 line, subject only to the bug-fix exception in
+[Versioning and stability](#versioning-and-stability); a future
+normalization change is `wc2`, never a silent `wc1` change, and
+changing what `Canonical` returns requires a new major module
+version. Within v1 a timezone catalog update also keeps every
+existing accepted name resolving to the same canonical name, so
+a catalog update cannot change an existing schedule's `wc1` string.
 
 ### Timezone identity versus rules
 
 Three separately versioned inputs, kept separate:
 
-1. Catalog names and aliases, versioned by `TimezoneCatalogVersion()`
-   (IANA release the catalog was generated from, currently `2026f`).
+1. Catalog names and aliases, versioned by `TimezoneCatalogVersion()`:
+   the IANA release the catalog was generated from (currently
+   `2026f`), plus a deviation suffix when recorded overrides preserve
+   names or resolutions that release removed or changed. Treat it as
+   an opaque identifier, not a parseable IANA release name.
    The catalog is authoritative: a name outside it is
    `ErrInvalidTimezone` even if the runtime could load it, and a
    catalog name the runtime cannot load is `ErrTimezoneUnavailable`.
-   New zones arrive via catalog updates, classified by impact (added
-   name, removed name, changed canonical identity), not automatically
-   patch. `CanonicalTimezone`, `Timezones` and package-level
+   New zones arrive via catalog updates in minor releases. Within v1
+   an update only adds names and aliases: it never removes an accepted
+   name or changes which canonical name an existing name resolves to,
+   so stored schedules and `wc1` identities survive catalog updates.
+   `CanonicalTimezone`, `Timezones` and package-level
    `Canonical` resolve against the catalog only and never consult
    runtime zoneinfo.
 2. Runtime offset rules: system zoneinfo, `ZONEINFO`, the Go archive,
@@ -446,6 +462,137 @@ need the same catalog elsewhere (for example a dashboard) should copy
 it from the pinned module version and drift-check the copy;
 `Timezones()` alone does not carry the alias mapping such a copy
 needs for parity.
+
+## Versioning and stability
+
+wallcron follows semantic versioning, and v1.0.0 is a stability
+commitment. Within the v1 line (`github.com/hitesh22rana/wallcron`, no
+path suffix), a newer minor or patch release keeps every guarantee below
+for a program that uses the documented API as documented. The exclusions
+are the ones Go itself makes for its compatibility promise, plus the
+ones named here: dot-imports, embedding `Schedule`, `Options`, `Fields`
+or the policy types in a struct of your own, exhaustive switches over
+policy values or sentinel errors, and reassigning the sentinel error
+variables are outside the promise, since an addition in a minor release
+can collide with each of those.
+
+- The exported API stays source compatible: no exported name is
+  removed or renamed, and no signature changes. Minor releases may
+  add exported API, including new fields on `Options` and `Fields`,
+  new policy constants and new sentinel errors, so construct
+  `Options` and expected `Fields` values with field names (keyed
+  literals), not positionally. Additions are safe by construction:
+  a new `Options` field is opt-in and its zero value preserves
+  current behaviour, `Options` stays comparable so it remains usable
+  as a map key, no unexported fields are added to `Options` or
+  `Fields`, existing policy constants keep their numeric values and
+  serialized names with new constants only appended and only taking
+  effect when explicitly selected, new sentinel errors appear only
+  for new failure modes, and no method is added to an existing type
+  where that would change interface satisfaction in encoding or
+  formatting paths. `DefaultTimezone` and the `Max*` limit constants
+  do not change value within v1.
+- The semantics contract above is part of the API, including the
+  grammar, star bit and day rule, gap and fold behaviour, horizon,
+  equivalence, invalid-receiver behaviour, the documented limits,
+  concurrency safety and immutability of a parsed `Schedule`,
+  clock-independent `Parse`, `Expression()` spelling preservation,
+  `Fields()` snapshot semantics (sorted sets, `Seconds` nil versus
+  expanded, fresh copies), valid-schedule `String()` round-tripping,
+  and `Timezones()` sorted order with a fresh copy per call. A minor
+  release may accept input that was previously rejected, through a
+  grammar extension or a new timezone name, only where this contract
+  does not promise rejection: removing a deliberate rejection (such
+  as `@every`, `TZ=` prefixes or `?`), or accepting a form in a
+  context that promises to reject it (six fields without the seconds
+  opt-in), is a major version, and an extension never changes the
+  canonical form or sentinel classification of input that stays
+  rejected. Within v1 the documented meaning of an accepted schedule
+  changes only through the bug-fix exception below, apart from
+  runtime timezone rules.
+- Stored forms keep loading: every serialized form conforming to the
+  documented format, including hand-written forms with explicit
+  default policy fields, and the documented
+  `Expression()`/`Timezone()`/`Options()` triple, loads in a later
+  v1 release with the same meaning, where the runtime can load the
+  timezone, subject to the bug-fix and security exceptions below. A
+  minor release may add optional serialized fields for new opt-in
+  behaviour, and the absence of such a field means current
+  behaviour. A schedule using only grammar, timezone names and
+  policy values an earlier v1 release accepted keeps marshaling in a
+  form that release accepts; a schedule using a new field, a new
+  policy value, extended grammar or a new timezone name needs
+  readers upgraded before writers start emitting it, and older
+  readers reject it loudly rather than guessing. Exact marshal
+  bytes (field order, omitted defaults) are not API; loadability and
+  meaning are.
+- Identity is stable: `Canonical` keeps returning the same `wc1`
+  string for the same schedule throughout v1, subject only to the
+  bug-fix exception below, and timezone catalog updates only add
+  names and aliases, never removing an accepted name or changing
+  which canonical name it resolves to. A normalization change is
+  `wc2` and a new major module version, never a silent `wc1`
+  change. `Timezones()` may grow in a minor release when the catalog
+  gains canonical names, and `TimezoneCatalogVersion()` changes only
+  in a minor release and only when catalog content changes. The
+  catalog manifest at `data/timezones.json` keeps its path and the
+  meaning of its existing fields within v1 (new fields may be added
+  in a minor release), so the copy-and-drift-check workflow above
+  survives upgrades.
+- Errors keep their identity: a failure that wraps a sentinel today
+  keeps wrapping that sentinel, subject only to the bug-fix
+  exception below, and every error wraps exactly one. Match errors
+  with `errors.Is`; the message text may be improved in any release
+  and is not API, and neither is panic message text.
+- The Go 1.23 floor holds for the whole v1 line, `go.mod` stays
+  dependency-free (no runtime, test or tool dependencies, and no
+  `toolchain` directive above the floor), and raising the minimum Go
+  version requires a new major version.
+
+What this does not promise:
+
+- Runtime timezone rules are not pinned. Occurrence instants, past
+  and future, `Prev` and `Matches` results, `Location()` rules and
+  timezone availability all follow the runtime timezone database, so
+  a tzdata update on the host, a newer embedded `time/tzdata`, or a
+  Go toolchain upgrade can move occurrences, correct historical
+  ones, or make a catalog name loadable or unloadable
+  (`ErrTimezoneUnavailable` appearing or disappearing) for a zone
+  whose rules changed. That is the zone changing, not the library,
+  and `TimezoneCatalogVersion` versions identifiers, not rules.
+- Bug fixes may change output that contradicted this contract. A fix
+  that brings behaviour back in line with the documented semantics
+  ships in a patch release even if some caller observed the wrong
+  result, including rejecting input the grammar never accepted,
+  correcting an occurrence or a `wc1` identity the contract defines
+  differently (without minting `wc2`), and reclassifying a failure
+  to the sentinel the contract assigns it; the changelog calls it
+  out. A security fix that must narrow accepted input to close a
+  panic or resource-exhaustion hole ships the same way. A change to
+  what the contract itself promises is never a bug fix: that is a
+  major version.
+- Undocumented behaviour is not API: internal packages, the exact
+  diagnostic text of `String` for an invalid schedule (only that it
+  is total and does not parse back), struct internals seen through
+  reflection or `fmt` on a bare value, and exact timings. Documented
+  laziness and search bounds are contract; wall-clock performance
+  is not.
+- Fixes land on the latest v1 minor line only: upgrade within v1 to
+  receive bug and security fixes, and new opt-in behaviour is not
+  backported to older minor lines, so a schedule using a feature
+  added in a later minor release needs that release to load; the
+  strict loaders make that failure loud instead of silent. Catalog
+  updates follow IANA releases in minor versions, with no cadence
+  promise for how soon a new zone appears. Linux and Windows are
+  the CI-covered platforms; other platforms, including darwin and
+  wasm where timezone loading differs, are best-effort.
+
+Anything outside these guarantees and the bug-fix and security
+exceptions above, removing or changing exported API, changing
+documented semantics, reinterpreting a serialized field, changing
+canonical identity, or raising the Go floor, requires a v2 module
+(`github.com/hitesh22rana/wallcron/v2`) so v1 consumers are never
+broken by an upgrade they did not choose.
 
 ## Testing and fixtures
 
