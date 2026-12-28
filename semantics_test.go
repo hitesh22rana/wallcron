@@ -66,10 +66,8 @@ func TestSemanticsFixtures(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read semantics fixtures: %v", err)
 	}
-	var file semanticsFile
-	decoder := json.NewDecoder(bytes.NewReader(contents))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&file); err != nil {
+	file, err := decodeSemanticsFile(contents)
+	if err != nil {
 		t.Fatalf("parse semantics fixtures: %v", err)
 	}
 	if file.SchemaVersion != 1 || file.CanonicalVersion != "wc1" {
@@ -86,6 +84,32 @@ func TestSemanticsFixtures(t *testing.T) {
 		}
 		seen[tc.Name] = true
 		t.Run(tc.Name, func(t *testing.T) { runSemanticsCase(t, &tc) })
+	}
+}
+
+// decodeSemanticsFile decodes the fixture file strictly: unknown
+// fields are an error, so a future field (for example a revived
+// "status") cannot be silently ignored by an older test harness.
+func decodeSemanticsFile(contents []byte) (semanticsFile, error) {
+	var file semanticsFile
+	decoder := json.NewDecoder(bytes.NewReader(contents))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&file); err != nil {
+		return file, err
+	}
+	if decoder.More() {
+		return file, errors.New("trailing data after semantics fixture JSON")
+	}
+	return file, nil
+}
+
+// TestSemanticsFixtureUnknownFieldRejected pins the strict decoding.
+func TestSemanticsFixtureUnknownFieldRejected(t *testing.T) {
+	if _, err := decodeSemanticsFile([]byte(`{"cases":[{"name":"x","status":"deferred"}]}`)); err == nil {
+		t.Errorf("decodeSemanticsFile with unknown status field succeeded, want error")
+	}
+	if _, err := decodeSemanticsFile([]byte(`{"cases":[]} {"cases":[]}`)); err == nil {
+		t.Errorf("decodeSemanticsFile with trailing JSON succeeded, want error")
 	}
 }
 
@@ -185,7 +209,7 @@ func runSemanticsCase(t *testing.T, tc *semanticsCase) {
 	}
 }
 
-// oraclePrev scans instants minute by minute and returns the last
+// oraclePrev scans wall-minute candidate instants and returns the last
 // matching firing instant strictly before the anchor, applying the fold
 // split (fixed fields count a repeated wall time only at its first
 // instant). The scan starts well before the anchor so first passes are
@@ -211,17 +235,25 @@ func oraclePrev(t *testing.T, expression, timezone string, before time.Time) tim
 	seen := make(map[int64]bool)
 	var best time.Time
 	start := before.Add(-72 * time.Hour).Truncate(time.Minute)
-	for instant := start; instant.Before(before); instant = instant.Add(time.Minute) {
-		local := instant.In(location)
-		if !bothFolds {
-			wallMinute := time.Date(local.Year(), local.Month(), local.Day(), local.Hour(), local.Minute(), 0, 0, time.UTC).Unix()
-			if seen[wallMinute] {
+	for minuteStart := start; minuteStart.Before(before); minuteStart = minuteStart.Add(time.Minute) {
+		for _, instant := range minuteCandidates(minuteStart, location) {
+			if !instant.Before(before) {
 				continue
 			}
-			seen[wallMinute] = true
-		}
-		if oracleMatches(fields, local) {
-			best = instant.UTC()
+			local := instant.In(location)
+			if local.Second() != 0 {
+				continue
+			}
+			if !bothFolds {
+				wallMinute := time.Date(local.Year(), local.Month(), local.Day(), local.Hour(), local.Minute(), 0, 0, time.UTC).Unix()
+				if seen[wallMinute] {
+					continue
+				}
+				seen[wallMinute] = true
+			}
+			if oracleMatches(fields, local) {
+				best = instant.UTC()
+			}
 		}
 	}
 	if best.IsZero() {

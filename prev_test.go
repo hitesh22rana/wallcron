@@ -70,6 +70,29 @@ func TestPrev(t *testing.T) {
 	}
 }
 
+// TestPrevPublicHorizonIsFullCycle pins that public Prev passes the
+// full 146097-day horizon, not a shorter window: the Sydney all-gap
+// schedule last occurred in 2007 (before the October spring-forward
+// moved to the first Sunday), so from the same local date one
+// Gregorian cycle later that occurrence sits exactly on the horizon
+// endpoint, and one day later it is outside. A horizon of 106751 days
+// (a saturated time.Duration) or even horizonDays-1 misses it. The
+// expectation rests on runtime timezone rules, like the all-gap
+// fixture: a rule change restoring October occurrences would move
+// the last occurrence and this test with it.
+func TestPrevPublicHorizonIsFullCycle(t *testing.T) {
+	want := time.Date(2007, 10, 6, 16, 59, 0, 0, time.UTC)
+	if got := mustPrev(t, "* 2 1-7 10 */7", "Australia/Sydney", time.Date(2400, 1, 1, 0, 0, 0, 0, time.UTC)); !got.Equal(want) {
+		t.Errorf("PrevBefore 392 years back = %s, want %s", got, want)
+	}
+	if got := mustPrev(t, "* 2 1-7 10 */7", "Australia/Sydney", time.Date(2407, 10, 7, 0, 0, 0, 0, time.UTC)); !got.Equal(want) {
+		t.Errorf("PrevBefore at horizon endpoint = %s, want %s", got, want)
+	}
+	if _, err := wallcron.PrevBefore("* 2 1-7 10 */7", "Australia/Sydney", time.Date(2407, 10, 8, 0, 0, 0, 0, time.UTC)); !errors.Is(err, wallcron.ErrNoOccurrence) {
+		t.Errorf("PrevBefore past horizon endpoint error = %v, want ErrNoOccurrence", err)
+	}
+}
+
 func TestPrevZeroInstant(t *testing.T) {
 	schedule, err := wallcron.Parse("* * * * *", "UTC")
 	if err != nil {
@@ -95,6 +118,12 @@ func TestPrevZeroInstant(t *testing.T) {
 func TestPrevNoOccurrence(t *testing.T) {
 	if _, err := wallcron.PrevBefore("0 0 30 2 *", "UTC", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)); !errors.Is(err, wallcron.ErrNoOccurrence) {
 		t.Errorf("PrevBefore impossible error = %v, want ErrNoOccurrence", err)
+	}
+	_, msgErr := wallcron.PrevBefore("0 0 30 2 *", "UTC", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	wantMessage := "wallcron: no occurrence: cron expression \"0 0 30 2 *\" has no occurrence within the search horizon before 2026-01-01T00:00:00Z in timezone UTC; " +
+		"check the scheduled time as well as the day-of-month and month fields"
+	if msgErr == nil || msgErr.Error() != wantMessage {
+		t.Errorf("PrevBefore impossible message = %v, want %q", msgErr, wantMessage)
 	}
 	if _, err := wallcron.PrevBefore("bad", "UTC", time.Now()); !errors.Is(err, wallcron.ErrInvalidExpression) {
 		t.Errorf("PrevBefore invalid error = %v, want ErrInvalidExpression", err)
@@ -123,6 +152,15 @@ func TestPrevOracleSweep(t *testing.T) {
 		{"Pacific/Apia", "0 0 * * *", time.Date(2011, 12, 28, 0, 0, 0, 0, utc)},
 		{"Asia/Beirut", "30 23 * * *", time.Date(2026, 10, 23, 0, 0, 0, 0, utc)},
 		{"Antarctica/Troll", "0 2 * * *", time.Date(2026, 10, 23, 0, 0, 0, 0, utc)},
+		// Day-restricted midnight fold (dom/dow OR), seconds-offset
+		// historical zone, and fold zones the Next sweep covers.
+		{"America/Goose_Bay", "0 0 29-31 10 0", time.Date(1988, 10, 29, 9, 0, 0, 0, utc)},
+		{"Europe/Paris", "0 0 * * *", time.Date(1890, 1, 1, 0, 0, 0, 0, utc)},
+		{"Asia/Beirut", "30 23 * * *", time.Date(2021, 10, 29, 0, 0, 0, 0, utc)},
+		{"America/Havana", "30 0 * * *", time.Date(2026, 10, 31, 0, 0, 0, 0, utc)},
+		{"Africa/Casablanca", "30 2 * * *", time.Date(2026, 3, 20, 0, 0, 0, 0, utc)},
+		{"Pacific/Chatham", "45 3 * * *", time.Date(2026, 4, 3, 0, 0, 0, 0, utc)},
+		{"Antarctica/Troll", "30 2 * * *", time.Date(2026, 10, 23, 0, 0, 0, 0, utc)},
 	}
 	for _, tc := range cases {
 		for step := 0; step < 17; step++ {
