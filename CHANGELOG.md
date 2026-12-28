@@ -10,9 +10,9 @@ catalog versions are listed explicitly.
 ### Added
 
 - API: deterministic `Parse`, `ValidateAt`, `Next`, `Prev`,
-  `Matches`, `NextAfter`, `PrevBefore`, `Expression`, `Timezone`,
-  `Location`, `String`,
-  `Canonical` (method and package level, `wc1:` versioned), `Equal`,
+  `NextN`, `Between`, `Matches`, `NextAfter`, `PrevBefore`,
+  `Expression`, `Timezone`, `Location`, `String`, `Canonical`
+  (method and package level, `wc1:` versioned), `Equal`,
   `CanonicalTimezone`, and `TimezoneCatalogVersion`.
 - Four sentinel errors: `ErrInvalidExpression`, `ErrInvalidTimezone`,
   `ErrTimezoneUnavailable`, `ErrNoOccurrence`. Every error wraps

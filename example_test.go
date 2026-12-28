@@ -82,3 +82,35 @@ func ExamplePrevBefore() {
 	fmt.Println(prev.Format(time.RFC3339))
 	// Output: 2026-01-02T05:00:00Z
 }
+
+func ExampleSchedule_NextN() {
+	schedule, err := wallcron.Parse("0 * * * *", "America/New_York")
+	if err != nil {
+		panic(err)
+	}
+	// Fall-back: the star hour fires at both 01:00 instants.
+	for _, next := range schedule.NextN(time.Date(2026, 11, 1, 4, 0, 0, 0, time.UTC), 3) {
+		fmt.Println(next.Format(time.RFC3339))
+	}
+	// Output:
+	// 2026-11-01T05:00:00Z
+	// 2026-11-01T06:00:00Z
+	// 2026-11-01T07:00:00Z
+}
+
+func ExampleSchedule_Between() {
+	schedule, err := wallcron.Parse("30 9 * * MON-FRI", "Asia/Kolkata")
+	if err != nil {
+		panic(err)
+	}
+	// (start, end]: strictly after start, at or before end. The
+	// sequence is lazy; breaking stops the search.
+	start := time.Date(2026, 1, 2, 4, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 1, 6, 4, 0, 0, 0, time.UTC)
+	for occurrence := range schedule.Between(start, end) {
+		fmt.Println(occurrence.Format(time.RFC3339))
+	}
+	// Output:
+	// 2026-01-05T04:00:00Z
+	// 2026-01-06T04:00:00Z
+}
