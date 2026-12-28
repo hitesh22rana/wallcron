@@ -41,6 +41,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/hitesh22rana/wallcron/internal/reporoot"
 	"github.com/hitesh22rana/wallcron/internal/tzmanifest"
 )
 
@@ -72,7 +73,7 @@ func main() {
 }
 
 func run(check, tablesOnly bool, args []string) error {
-	root, err := repoRoot()
+	root, err := reporoot.Find()
 	if err != nil {
 		return err
 	}
@@ -147,26 +148,6 @@ func run(check, tablesOnly bool, args []string) error {
 // cannot silently ignore a field or bless an invalid catalog.
 func parseManifest(contents []byte) (manifest, error) {
 	return tzmanifest.Parse(contents)
-}
-
-// repoRoot finds the module root by walking up from the working
-// directory to the go.mod that declares the wallcron module.
-func repoRoot() (string, error) {
-	dir, err := os.Getwd()
-	if err != nil {
-		return "", err
-	}
-	for {
-		contents, err := os.ReadFile(filepath.Join(dir, "go.mod"))
-		if err == nil && strings.Contains(string(contents), "module github.com/hitesh22rana/wallcron") {
-			return dir, nil
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			return "", fmt.Errorf("wallcron module root not found from working directory")
-		}
-		dir = parent
-	}
 }
 
 func generate(sourceDir string) (manifest, error) {
