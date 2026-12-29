@@ -546,13 +546,10 @@ makes an existing type satisfy such an interface.
   literals), not positionally. New struct fields are only ever
   appended: existing fields keep their order, type and tags, and no
   unexported fields are added to `Options` or `Fields`. Appending a
-  field necessarily changes that struct's underlying type, and with
-  it the underlying type of `Schedule`, which holds an `Options`;
-  those specific changes, and any other change to the unexported
-  representation of the opaque `Schedule` that preserves documented
-  semantics, are the permitted evolution above, not the
-  major-version underlying-type change below, which covers every other
-  underlying-type change. A new `Options` field is opt-in and its zero
+  field changes that struct's underlying type. The major-version
+  rule below exempts these additions and changes to the unexported
+  representation of the opaque `Schedule` that preserve documented
+  semantics. A new `Options` field is opt-in and its zero
   value preserves current behaviour, and `Options` stays comparable so
   it remains usable as a map key; a new `Fields` field may be non-zero
   for schedules that already exist, so a snapshot comparison can
