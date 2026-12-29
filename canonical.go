@@ -9,9 +9,10 @@ import (
 // Canonical returns the schedule's opaque, versioned identity key:
 // "wc1:" followed by the normalized scheduling rule and the canonical
 // timezone name. Two valid schedules are Equal exactly when their
-// canonical strings are equal (same library and catalog version);
-// invalid (nil or zero) schedules are Equal to each other and have no
-// canonical string, so check IsZero before deduping by Canonical.
+// canonical strings are equal (identity is stable across the whole
+// v1 line, catalog updates included); invalid (nil or zero)
+// schedules are Equal to each other and have no canonical string, so
+// check IsZero before deduping by Canonical.
 //
 // The normalized rule is the reduced calendar predicate plus the fold
 // mode and gap policy: descriptors expanded, names and leading zeros resolved to sorted
@@ -41,13 +42,25 @@ import (
 // and gap policy, so
 // February 30 and April 31 compare equal in the same timezone.
 //
-// Stability: the wc1 encoding and normalization are stable; a future
-// normalization change is wc2, never a silent wc1 change. Catalog
-// identity changes (a canonical name becoming an alias, or the reverse)
-// can still change a wc1 string and are called out in release notes.
-// Canonical strings are not parseable and are not a storage format;
-// store the marshaled form, or Expression, Timezone and Options,
-// instead.
+// Stability: within v1, Canonical keeps returning the exact same
+// string for every schedule an earlier v1 release accepted, subject
+// only to the bug-fix and security exceptions in the README
+// versioning contract: a patch may correct an identity that
+// contradicted the documented normalization, called out in the
+// changelog, without minting wc2. A minor release may add wc1 parts
+// or tokens only for schedules using new opt-in behavior, a new
+// policy value or an extended grammar; that stays wc1.
+// Renormalizing existing schedules is wc2 in a new major module
+// version, never a silent wc1 change. Within v1 a timezone catalog
+// update only adds names and aliases: it never removes an accepted
+// name or changes which canonical name an existing name resolves
+// to, so a catalog update cannot change an existing schedule's wc1
+// string.
+// Canonical strings are opaque, not parseable and not a storage
+// format: compare or hash them whole, and do not parse, split or
+// shape-validate them. Store the marshaled form, or Expression,
+// Timezone and Options as Go values reparsed with ParseWithOptions,
+// instead; a direct encoding of Options is not a storage format.
 func (s *Schedule) Canonical() string {
 	s.mustValid()
 	return s.canonical
@@ -229,8 +242,8 @@ func coversMonths(days, months []int) bool {
 // effective fold mode, and the gap token for a shift policy. The
 // seconds set renders only when it is not exactly {0}: a schedule
 // firing at second zero of its minutes, five-field or six-field,
-// keeps the exact wc1 string five-field schedules have always had,
-// and a seconds set beyond {0} cannot collide with one, since it
+// carries no seconds token, and a seconds set beyond {0} cannot
+// collide with one, since it
 // adds a leading part no five-field form has. The second star bit
 // needs no part of its own: it matters only through the effective
 // fold mode, which the fold token already records.
@@ -254,9 +267,9 @@ func renderCanonical(fields []parsedField, timezone string, options Options, day
 }
 
 // gapMode names a non-default gap policy for the canonical form. The
-// default GapSkip renders no token, so default schedules keep the
-// exact wc1 strings they had before gap policies existed; in UTC,
-// which never gaps, every gap policy normalizes away.
+// default GapSkip renders no token, so a default schedule carries
+// no gap token; in UTC, which never gaps, every gap policy
+// normalizes away.
 func gapMode(timezone string, options Options) string {
 	if timezone == DefaultTimezone {
 		return ""

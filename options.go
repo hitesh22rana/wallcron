@@ -86,7 +86,20 @@ func (p GapPolicy) String() string {
 
 // Options carries the fold and gap policies of a schedule and the
 // seconds-field opt-in. The zero Options is exactly the behavior of
-// Parse: FoldDefault, GapSkip and the five-field grammar.
+// Parse: FoldDefault, GapSkip and the five-field grammar. Construct
+// Options with field names, not positionally: minor releases may
+// append fields, always opt-in with a zero value that preserves
+// current behavior, existing fields keep their order, type and
+// tags, no unexported fields are added, and Options stays
+// comparable. That evolution is source-compatible only: appending
+// a field necessarily changes the underlying type, and
+// reflect.DeepEqual, reflection, fmt output, direct encoding of an
+// Options value, and reliance on its exact structural identity,
+// including assignment or conversion to or from an independently
+// declared matching struct type, are not promised, and a direct
+// encoding is not a storage form; store the marshaled Schedule, or
+// Expression, Timezone and Options as Go values reparsed with
+// ParseWithOptions.
 type Options struct {
 	Fold FoldPolicy
 	Gap  GapPolicy
@@ -96,11 +109,15 @@ type Options struct {
 	// ParseWithOptions without Seconds does not either, so a
 	// six-field expression is only ever accepted where the caller
 	// asked for it. A descriptor with Seconds fires at second zero.
-	// The seconds value set joins the canonical identity (a second
-	// set of exactly {0} shares the five-field identity, since the
-	// occurrences agree) and Seconds round-trips through
-	// serialization, so a seconds schedule never silently loads as a
-	// five-field one.
+	// The seconds value set joins the canonical identity when it is
+	// not exactly {0}. A {0} set carries no seconds token, but a star
+	// second field whose set is {0} (for example "*/60") can still
+	// separate the identity through the effective fold behavior,
+	// exactly like a star minute or hour field: under FoldDefault
+	// outside UTC, with fixed minute and hour fields, it fires at
+	// both fold instants where the five-field schedule fires only at
+	// the first. Seconds round-trips through serialization, so a
+	// seconds schedule never silently loads as a five-field one.
 	Seconds bool
 }
 

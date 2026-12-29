@@ -7,16 +7,39 @@ import (
 	"time"
 )
 
-// TimezoneCatalogVersion returns the IANA release the built-in timezone
-// catalog was generated from, for example "2026f". It versions the
-// catalog names and aliases (the identifiers this package accepts and
-// the canonical identity each resolves to), not the runtime transition
-// rules, which come from the runtime timezone database and are
-// versioned separately by the system, ZONEINFO, the Go archive, or an
-// embedded time/tzdata fallback. The catalog bounds identifiers, not
-// runtime transition rules: a catalog update can add, remove or
-// re-canonicalize a name, but it never changes when a schedule occurs;
-// a runtime rules update can change occurrences without changing any
+// TimezoneCatalogVersion returns the version of the built-in timezone
+// catalog: the IANA release it was generated from, for example
+// "2026f", plus a deviation suffix when the catalog deviates from
+// that release to preserve names or resolutions it removed or
+// changed, or to omit a new name that cannot be added within v1.
+// Treat it as an opaque identifier, not a parseable IANA release
+// name. It versions
+// the catalog names and aliases (the identifiers this package accepts
+// and the canonical identity each resolves to), not the runtime
+// transition rules, which come from the runtime timezone database and
+// are versioned separately by the system, ZONEINFO, the Go archive, or
+// an embedded time/tzdata fallback. The catalog bounds identifiers, not
+// runtime transition rules. Within v1 a catalog update only adds names
+// and aliases, in a minor release: it never removes an accepted name or
+// changes which canonical name it resolves to, so it never changes an
+// existing schedule's identity for as long as the runtime can load
+// the zone, and the version string changes whenever the name or
+// alias content or the recorded deviations change, and only then,
+// with the deviation suffix distinguishing a correction against
+// the same IANA release, so different content or deviations never
+// share a version string. That only-add rule takes precedence
+// over correcting catalog data: an add-only correction is a minor
+// update, not a patch, and a correction that would remove a name
+// or change a resolution is held for a major version; a new IANA
+// name that cannot be added within v1 is omitted with the omission
+// recorded in the deviation suffix and the changelog, or held for
+// a major version. An IANA release that adds no names or aliases,
+// including a removal-only or re-canonicalization-only release, is
+// skipped entirely, with no override or deviation recorded yet, so
+// the version does not change; overrides or omissions are recorded
+// when a later catalog update is taken for additions, and that
+// minor release changes the version. A runtime rules update can
+// change occurrences and timezone availability without changing any
 // identifier or canonical string.
 func TimezoneCatalogVersion() string {
 	return timezoneCatalogVersion
@@ -38,8 +61,9 @@ func TimezoneCatalogVersion() string {
 // timezone rules, so it returns the same names on a host without
 // timezone data; a listed name can still fail in Parse with
 // ErrTimezoneUnavailable there. The list is versioned by
-// TimezoneCatalogVersion: a catalog update can add or remove a name,
-// or turn a canonical name into an alias of another.
+// TimezoneCatalogVersion: within v1 a catalog update may add names
+// in a minor release, but never removes one or turns a canonical
+// name into an alias of another.
 func Timezones() []string {
 	return slices.Clone(timezoneCanonicalNames)
 }
@@ -75,7 +99,7 @@ func CanonicalTimezone(timezone string) (string, error) {
 	// canonical identities never depend on the host.
 	canonical, ok := timezoneByLowercase[lower]
 	if !ok {
-		return "", fmt.Errorf("%w: timezone %q is not in the wallcron catalog (IANA %s)", ErrInvalidTimezone, timezone, timezoneCatalogVersion)
+		return "", fmt.Errorf("%w: timezone %q is not in the wallcron catalog (catalog %s)", ErrInvalidTimezone, timezone, timezoneCatalogVersion)
 	}
 	return canonical, nil
 }

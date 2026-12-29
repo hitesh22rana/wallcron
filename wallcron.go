@@ -65,8 +65,9 @@
 // zero Schedule the same way (a nil *Schedule marshals as JSON null
 // through encoding/json; calling the marshal methods directly on a
 // nil *Schedule panics on the value-receiver dereference). String and
-// Equal are total: String renders an invalid schedule as "wallcron:
-// invalid schedule", and two invalid schedules are Equal while an
+// Equal are total: String renders an invalid schedule as exactly
+// "wallcron: invalid schedule" (promised within v1, and not an
+// error message), and two invalid schedules are Equal while an
 // invalid and a valid one are not. The
 // remaining methods (Next, Prev, NextN, Between, Matches, Expression,
 // Timezone, Location, Canonical, Options, Fields) panic on a nil or
@@ -78,6 +79,112 @@
 // <timezone>" text, with fold and gap policy fields or suffixes when
 // they are not the defaults) and loads back through ParseWithOptions;
 // the canonical form is an identity key, not a storage format.
+//
+// Version 1 is a stability commitment under semantic versioning; the
+// README "Versioning and stability" section is the full contract.
+// Within the v1 line the exported API stays source compatible, the
+// documented semantics keep their meaning, serialized forms
+// conforming to the documented format keep loading with the same
+// meaning where the runtime can load the timezone, and Canonical
+// keeps returning the exact same wc1 string for every schedule an
+// earlier v1 release accepted. A minor release may add wc1 parts or
+// tokens only for schedules using new opt-in behavior, a new policy
+// value or an extended grammar; renormalizing existing schedules is
+// wc2 in a new major module version, never a silent wc1 change.
+// Canonical strings are opaque: compare or hash them whole, never
+// parse or shape-validate them. Timezone catalog updates only add
+// names and aliases, in minor releases, and that only-add rule takes
+// precedence over correcting catalog data: an add-only correction is
+// minor, a correction that would remove a name or change a
+// resolution is held for a major version, and a new IANA name that
+// cannot be added within v1 is omitted with the omission recorded in
+// the catalog deviation suffix and the changelog, or held for a
+// major version. Stored schedules keep their identifier and identity
+// across catalog updates only while the runtime can load the zone. A
+// new alias for an existing canonical name needs the upgraded
+// catalog only to parse the alias spelling; marshaling emits the
+// existing canonical name, so older readers load the marshaled form,
+// while a schedule whose canonical name is new to an older reader
+// is rejected by it. An IANA release adding no names or aliases,
+// including a removal-only one, is skipped entirely with no
+// deviation recorded yet, so the catalog version does not change;
+// overrides or omissions are recorded when a later update is taken
+// for additions.
+//
+// Minor releases may add exported API other than: exported fields on
+// Schedule, new mutable exported variables other than sentinel
+// errors, and methods on an existing type, where not already
+// present, in the encoding, formatting or logging families (String,
+// Format, GoString, Error, any Marshal* or Unmarshal*, GobEncode,
+// GobDecode, AppendText, AppendBinary, LogValue for
+// log/slog.LogValuer, Value or Scan for database/sql/driver.Valuer
+// and sql.Scanner, or IsZero for omitzero). Removing, renaming or
+// retyping an exported struct field, changing a type's underlying
+// type other than by appending a field to Options or Fields as
+// permitted below or by changing the unexported representation of
+// the opaque Schedule while preserving documented semantics,
+// changing a constant between typed and untyped, or changing a
+// method receiver between value and pointer is a major version.
+// Relying on a type not satisfying some other optional interface is
+// not promised. New Options and Fields fields are only appended,
+// existing fields keep order, type and tags, and no unexported
+// fields are added to either; construct both with field names, not
+// positionally. Appending a field necessarily changes that
+// struct's underlying type and is the permitted minor evolution,
+// exempt from the underlying-type rule above. Struct evolution is
+// source-compatible only: reflect.DeepEqual, reflection, fmt
+// output, direct encoding of Options or Fields, and reliance on
+// their exact structural identity, including assignment or
+// conversion to or from an independently declared matching struct
+// type, are not promised, and the stored
+// Expression/Timezone/Options triple means Go values reparsed with
+// ParseWithOptions, not a JSON encoding of Options. A new Options
+// field is opt-in with a zero value that preserves current behavior
+// and Options stays comparable; a new Fields field may be non-zero
+// for existing schedules. Appended policy constants keep existing
+// values and serialized names, and sentinel errors appear only for
+// new failure modes.
+//
+// Every rejection documented here or in the README is promised in
+// the context stated. A grammar extension means the expression
+// grammar only, not a loosening of serialized-form strictness. A
+// minor release may accept a documented rejection, deliberate or
+// otherwise, only behind a new opt-in while every context that
+// rejects it today still rejects it, the serialized form
+// distinguishes it with both a new field and the matching text
+// suffix, each omitted at the default, so older readers reject it,
+// canonical identity distinguishes schedules using it apart from
+// the documented equivalence collapses, and it round-trips through
+// both serialized forms and String; the seconds field is the
+// precedent. Accepting it by
+// default is a major version. New data/timezones.json fields may be
+// added in a minor release and consumer decoders must ignore unknown
+// fields; manifest array order and profile format are not promised
+// beyond field meaning. A failure whose underlying classification
+// is unchanged keeps wrapping the same sentinel, exactly one per
+// error, and reclassifying an existing failure mode is a major
+// version outside the exceptions below; a newly recognized timezone
+// name, policy value or serialized policy name instead stops
+// failing as unrecognized and is accepted or fails for its own
+// underlying reason, such as ErrTimezoneUnavailable for a newly
+// added zone the runtime cannot load. Match errors with errors.Is,
+// since error message text is not API; the exact invalid-schedule
+// String diagnostic above is the one promised diagnostic string.
+// The Go 1.23 floor is not raised at all within v1, including a
+// patch-level go directive or a toolchain directive above 1.23.0, and
+// go.mod stays dependency-free with no require or tool directives;
+// Makefile-pinned tools and the archive script's golang.org/x/mod use
+// live outside go.mod and may change in any release. Runtime timezone
+// rules are not pinned: occurrence instants and timezone availability
+// follow the runtime timezone database, and darwin and wasm are
+// best-effort only as to CI coverage and timezone loading, neither
+// guaranteed there. Bug fixes that bring behavior back in line with the
+// documented contract (including correcting a wc1 identity, without
+// minting wc2), and security fixes that must narrow accepted input, may
+// ship in a patch release with the same scope across accepted input, stored
+// forms, identity and sentinel classification, called out in the
+// changelog, even where the wrong result was observable; neither
+// overrides the catalog only-add rule for a data correction.
 package wallcron
 
 import (
@@ -422,11 +529,12 @@ func (s *Schedule) Location() *time.Location {
 // them, for example
 // "30 2 * * * @ America/New_York fold=second gap=shift-forward" or
 // "15 30 2 * * * @ America/New_York seconds=true". String is total
-// on a *Schedule: a nil or zero receiver returns
-// "wallcron: invalid schedule", which does not parse back, so
-// logging a missing schedule pointer never panics and never looks
-// like a real one. A Schedule value does not implement fmt.Stringer
-// (the receiver is a pointer, so nil stays total), so fmt on a bare
+// on a *Schedule: a nil or zero receiver returns exactly
+// "wallcron: invalid schedule" (promised within v1), which does not
+// parse back, so logging a missing schedule pointer never panics
+// and never looks like a real one. A Schedule value does not
+// implement fmt.Stringer (the receiver is a pointer, so nil stays
+// total), so fmt on a bare
 // value prints struct internals; log the pointer or the String
 // result.
 func (s *Schedule) String() string {
